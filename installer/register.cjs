@@ -1,5 +1,5 @@
 'use strict';
-// Installer runs under the current Windows user, only while OBS is closed.
+// Live setup writes to our own folder. Only merge OBS settings after OBS exits.
 const fs=require('node:fs'),path=require('node:path'),crypto=require('node:crypto'),{pathToFileURL,fileURLToPath}=require('node:url');
 const uuid=crypto.randomUUID,obs=path.join(process.env.APPDATA,'obs-studio');
 const base=path.join(process.env.LOCALAPPDATA,'Programs','Lane Brawl');
@@ -7,7 +7,10 @@ const app=path.join(base,'app'),store=path.join(process.env.LOCALAPPDATA,'LaneBr
 const manifest=path.join(base,'install.json'),scenesDir=path.join(obs,'basic','scenes');
 const slash=p=>p.replaceAll('\\','/'),same=(x,y)=>typeof x==='string'&&typeof y==='string'&&path.normalize(x).toLowerCase()===path.normalize(y).toLowerCase();
 const sourceName='LANE | Solo Duo';
+const dropped=path.join(app,'Lane Brawl.html');
+const isDrop=o=>o?.id==='browser_source'&&same(o.settings?.local_file,dropped);
 const files=['app/loader.js','app/dock.html','app/overlay.html','app/service.cjs','app/updates.cjs','app/lane.lua','app/README.md','app/release.json','app/scene.html','app/panel.html','app/battle.js','app/frames.js','app/dock.js','app/connect.js','app/tracker.cjs','app/riot-ca.pem','app/runtime/node.exe','app/runtime/LICENSE','Uninstall.exe','register.cjs'];
+files.push('Session.exe','app/Lane Brawl.html');
 const read=f=>fs.readFileSync(f,'utf8');
 const json=s=>JSON.parse(s.replace(/^\uFEFF/,''),(k,v,c)=>typeof v==='number'&&Number.isInteger(v)&&!Number.isSafeInteger(v)?JSON.rawJSON(c.source):v);
 function fail(message){throw new Error(message)}
@@ -53,7 +56,7 @@ function findExisting(d){
  const recognized=p=>typeof p==='string'&&(/(?:^|\/)LaneBrawl\/lane\.lua$/i.test(slash(p))||same(p,path.join(app,'lane.lua')));
  const script=scripts.find(s=>recognized(s.path));
  const old=script?path.dirname(script.path):app;
- const source=d.sources.find(o=>o.id==='browser_source'&&[old,app].some(p=>same(o.settings?.local_file,path.join(p,'overlay.html'))));
+ const source=d.sources.find(o=>o.id==='browser_source'&&[old,app].some(p=>same(o.settings?.local_file,path.join(p,'overlay.html'))))||d.sources.find(isDrop);
  return {script,source,old}
 }
 function model(name){
@@ -69,7 +72,7 @@ function model(name){
 function survey(){
  const c=config(),m=model(c.name);
  if(!m.pick)fail('OBS でシーンを1つ作成してください。');
- return {collection:m.d.name||c.name,names:m.scenes.map(o=>o.name),ids:m.scenes.map(o=>o.uuid||o.name),selected:m.scenes.indexOf(m.pick)}
+ return {collection:m.d.name||c.name,file:c.name,names:m.scenes.map(o=>o.name),ids:m.scenes.map(o=>o.uuid||o.name),selected:m.scenes.indexOf(m.pick)}
 }
 // Edit only an unambiguous flat Qt bottom row. Nested/tabbed layouts are left intact.
 function dockRow(str,title,remove=false){
@@ -135,15 +138,20 @@ function dockConfig(c,old,remove){
  if(next)ini=setting(ini,'BasicWindow','DockState',next);
  return {next:c.bom+ini,docked:!!next,title}
 }
-function add(m,which){
- const scene=m.scenes.find(o=>(o.uuid||o.name)===which);
- if(!scene)fail('シーンが変更されました。セットアップを開き直してください。');
+function add(m,which,linkOnly=false){
  const d=m.d;
  d.modules??={};const scripts=d.modules['scripts-tool']??=[];
  const lua=slash(path.join(app,'lane.lua'));
  if(m.script)m.script.path=lua;else scripts.push({path:lua,settings:{}});
  const local=slash(path.join(app,'overlay.html'));
  let src=m.source;
+ if(linkOnly){
+  if(src&&!isDrop(src))src.settings.local_file=local;
+  return
+ }
+ const scene=m.scenes.find(o=>(o.uuid||o.name)===which);
+ if(!scene)fail('シーンが変更されました。セットアップを開き直してください。');
+ if(isDrop(src))return;
  if(src){src.settings.local_file=local;src.settings.is_local_file=true}
  else{
   let label=sourceName;
@@ -164,12 +172,13 @@ function add(m,which){
 function detach(m){
  const d=m.d;
  if(m.script&&same(m.script.path,path.join(app,'lane.lua')))d.modules['scripts-tool']=d.modules['scripts-tool'].filter(x=>x!==m.script);
- if(!m.source||!same(m.source.settings.local_file,path.join(app,'overlay.html')))return;
- const src=m.source;
+ const owned=d.sources.filter(s=>isDrop(s)||(s.id==='browser_source'&&same(s.settings?.local_file,path.join(app,'overlay.html'))));
+ for(const src of owned){
  for(const o of [...d.sources,...(d.groups||[])])if(['scene','group'].includes(o.id)&&Array.isArray(o.settings?.items)){
   o.settings.items=o.settings.items.filter(i=>i.source_uuid!==src.uuid&&(i.source_uuid||i.name!==src.name))
  }
  d.sources=d.sources.filter(x=>x!==src)
+ }
 }
 function commit(changes){
  const log=[];const backup=path.join(store,'Backups',Date.now()+'-'+uuid().slice(0,6));
@@ -199,13 +208,16 @@ function commit(changes){
  }
  for(const {bak,obsFile,exists} of log)if(!obsFile&&exists)try{fs.unlinkSync(bak)}catch{}
 }
-function install(which){
- const c=config(),m=model(c.name),old=prior();
+function install(which,live=false,expected=''){
+ const c=config(),old=prior();
+ if(expected&&expected!==c.name)fail('シーンコレクションが変わりました。もう一度確認してください。');
+ const m=model(c.name);
  if(fs.existsSync(base)&&!fs.existsSync(manifest)&&fs.readdirSync(base).length)fail('インストール先に別のファイルがあります。');
  for(const p of [base,app,path.join(app,'runtime'),store])noLink(p);
- const dock=dockConfig(c,m.old,false);add(m,which);
+ const dock=dockConfig(c,m.old,false);
+ if(!live)add(m,which);
  const manifestData={product:'LaneBrawl',collections:[...new Set([...old.collections,c.name])]};
- const changes=files.map(f=>({file:path.join(base,f),source:path.join(__dirname,f)}));
+ const changes=files.filter(f=>!live||!fs.existsSync(path.join(base,f))||['register.cjs','Uninstall.exe'].includes(f)).map(f=>({file:path.join(base,f),source:path.join(__dirname,f)}));
  const prefs=path.join(m.old,'frame.json'),target=path.join(app,'frame.json');
  if(!same(m.old,app)&&!fs.existsSync(target)&&fs.existsSync(prefs)){
   try{
@@ -213,10 +225,39 @@ function install(which){
    changes.push({file:target,data:JSON.stringify({frame,displayMode,todaySec,seasonSec})})
   }catch{}
  }
+ if(live){
+  manifestData.pending={collection:c.name,which};
+  changes.push({file:manifest,data:JSON.stringify(manifestData)});
+  commit(changes);
+  return {live:true,title:dock.title,already:!!m.source,linked:same(m.script?.path,path.join(app,'lane.lua'))}
+ }
  changes.push({file:manifest,data:JSON.stringify(manifestData)},
   {file:m.file,raw:m.raw,data:JSON.stringify(m.d,null,4),obsFile:true},
   {file:c.iniFile,raw:c.raw,data:dock.next,obsFile:true});
  commit(changes);return {docked:dock.docked,title:dock.title}
+}
+function finish(){
+ const state=prior(),pending=state.pending;
+ if(!pending)return {ok:true};
+ const c=config(),changes=[],models=[];
+ for(const n of new Set([pending.collection,c.name])){
+  if(safeName(n)&&fs.existsSync(path.join(scenesDir,n)))models.push(model(n))
+ }
+ const used=models.filter(m=>m.d.sources.some(isDrop));
+ const selected=models.find(m=>path.basename(m.file)===pending.collection);
+ const toLink=new Set(used);
+ if(selected&&(!used.length||selected.script))toLink.add(selected);
+ for(const m of toLink){
+  const found=m.scenes.some(o=>(o.uuid||o.name)===pending.which);
+  add(m,pending.which,!!used.length||!found);
+  changes.push({file:m.file,raw:m.raw,data:JSON.stringify(m.d,null,4),obsFile:true});
+  const name=path.basename(m.file);
+  if(!state.collections.includes(name))state.collections.push(name)
+ }
+ const dock=dockConfig(c,selected?.old||app,false);
+ delete state.pending;
+ changes.push({file:c.iniFile,raw:c.raw,data:dock.next,obsFile:true},{file:manifest,data:JSON.stringify(state)});
+ commit(changes);return {ok:true}
 }
 function remove(){
  if(!fs.existsSync(manifest))fail('インストール情報が見つかりません。');
@@ -227,13 +268,13 @@ function remove(){
   for(const name of new Set([...previous.collections,c.name])){
    if(!safeName(name)||!fs.existsSync(path.join(scenesDir,name)))continue;
    const m=model(name);
-   if(!same(m.script?.path,path.join(app,'lane.lua'))&&!same(m.source?.settings?.local_file,path.join(app,'overlay.html')))continue;
+   if(!same(m.script?.path,path.join(app,'lane.lua'))&&!same(m.source?.settings?.local_file,path.join(app,'overlay.html'))&&!m.d.sources.some(isDrop))continue;
    detach(m);changes.push({file:m.file,raw:m.raw,data:JSON.stringify(m.d,null,4),obsFile:true})
   }
   changes.push({file:c.iniFile,raw:c.raw,data:dock.next,obsFile:true})
  }
  commit(changes);
- for(const f of [...files,'app/session.json','app/live-state.js','app/installed.json','app/frame.json']){
+ for(const f of [...files,'app/session.json','app/live-state.js','app/installed.json','app/frame.json','app/placement.js','setup-error.txt']){
   const dest=path.join(base,f);if(fs.existsSync(dest))fs.unlinkSync(dest)
  }
  const versions=path.join(app,'versions');noLink(versions);
@@ -251,7 +292,8 @@ function remove(){
 }
 if(require.main===module)try{
  const cmd=process.argv[2];
- const result=cmd==='survey'?survey():cmd==='install'?install(Buffer.from(process.argv[3],'base64').toString('utf8')):cmd==='remove'?remove():fail('不明な操作です。');
+ const decode=i=>Buffer.from(process.argv[i]||'','base64').toString('utf8');
+ const result=cmd==='survey'?survey():cmd==='install'||cmd==='live'?install(decode(3),cmd==='live',decode(4)):cmd==='finish'?finish():cmd==='remove'?remove():fail('不明な操作です。');
  process.stdout.write(JSON.stringify(result))
 }catch(e){console.error(e.message);process.exitCode=1}
 module.exports={survey,install,remove,dockRow,config,model};

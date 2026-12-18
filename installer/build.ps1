@@ -32,16 +32,19 @@ $modified=$content.Replace('local exe="C:\\Program Files\\nodejs\\node.exe"','lo
 if($content -eq $modified){throw 'Unexpected Lua entry point'}
 [IO.File]::WriteAllText($lua,$modified,[Text.UTF8Encoding]::new($false))
 Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'register.cjs') -Destination $stage
+Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'live.html') -Destination (Join-Path $stage 'app\Lane Brawl.html')
 $csc=Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
 $argsBase=@('/nologo','/optimize+','/codepage:65001','/platform:x64',('/win32icon:'+(Join-Path $PSScriptRoot 'lane.ico')),'/reference:System.Web.Extensions.dll','/reference:System.IO.Compression.dll','/reference:System.IO.Compression.FileSystem.dll')
 $src=Join-Path $PSScriptRoot 'Setup.cs'
 & $csc @argsBase '/target:winexe' '/define:REMOVE' ('/out:'+(Join-Path $stage 'Uninstall.exe')) $src
 if($LASTEXITCODE -ne 0){throw 'Uninstall compile error'}
 $payload=Join-Path $base 'setup.zip'
-[IO.Compression.ZipFile]::CreateFromDirectory($stage,$payload)
 $flags=@('/target:winexe')
-$name='LaneBrawl-Setup-v1.0.0.exe'
+$name='LaneBrawl-LiveSetup-v1.0.0.exe'
 if($TestBuild){$flags=@('/target:exe','/define:QA');$name='QA.exe'}
+& $csc @argsBase @flags ('/out:'+(Join-Path $stage 'Session.exe')) (Join-Path $PSScriptRoot 'Session.cs')
+if($LASTEXITCODE -ne 0){throw 'Session compile error'}
+[IO.Compression.ZipFile]::CreateFromDirectory($stage,$payload)
 & $csc @argsBase @flags ('/out:'+(Join-Path $out $name)) ('/resource:'+$payload+',setup.zip') ('/resource:'+(Join-Path $PSScriptRoot 'board.png')+',board.png') $src
 if($LASTEXITCODE -ne 0){throw 'Setup compile error'}
 Write-Output $base

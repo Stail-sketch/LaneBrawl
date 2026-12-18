@@ -14,7 +14,7 @@ using System.Threading;
 [assembly: AssemblyProduct("Lane Brawl")]
 [assembly: AssemblyCompany("Stail-sketch")]
 [assembly: AssemblyVersion("1.0.0.0")]
-[assembly: AssemblyFileVersion("1.0.0.0")]
+[assembly: AssemblyFileVersion("1.0.0.1")]
 
 class Setup : Form {
  const string reg=@"Software\Microsoft\Windows\CurrentVersion\Uninstall\LaneBrawl";
@@ -57,17 +57,25 @@ class Setup : Form {
    k.SetValue("NoModify",1);k.SetValue("NoRepair",1);k.SetValue("URLInfoAbout","https://github.com/Stail-sketch/LaneBrawl");
   }
  }
- class Survey {public string collection{get;set;} public string[] names{get;set;} public string[] ids{get;set;} public int selected{get;set;}}
- class Result {public bool docked{get;set;}public string title{get;set;}}
+ class Survey {public string file{get;set;}public string collection{get;set;} public string[] names{get;set;} public string[] ids{get;set;} public int selected{get;set;}}
+ class Result {public bool docked{get;set;}public string title{get;set;}public bool live{get;set;}public bool already{get;set;}}
  static Result Install(Survey plan,int index){
 #if QA
   if(!File.Exists(Path.Combine(Environment.GetEnvironmentVariable("APPDATA"),"test-only"))||
      !File.Exists(Path.Combine(Environment.GetEnvironmentVariable("LOCALAPPDATA"),"test-only")))throw new Exception("Test data only");
+  bool stream=Environment.GetEnvironmentVariable("LB_QA_PID")!=null;
+  var folder=Path.Combine(Environment.GetEnvironmentVariable("LOCALAPPDATA"),"Programs","Lane Brawl");
 #else
-  RequireClosed();
+  bool stream=Running();
+  var folder=dest;
 #endif
   string choice=Convert.ToBase64String(Encoding.UTF8.GetBytes(plan.ids[index]));
-  var r=Call<Result>("install "+choice);
+  var r=Call<Result>((stream?"live ":"install ")+choice+" "+Convert.ToBase64String(Encoding.UTF8.GetBytes(plan.file)));
+  if(r.live){
+   var p=new ProcessStartInfo(Path.Combine(folder,"Session.exe"));
+   p.WorkingDirectory=folder;p.CreateNoWindow=true;p.UseShellExecute=false;
+   using(var helper=Process.Start(p)){}
+  }
 #if !QA
   Register();
 #endif
@@ -123,7 +131,6 @@ class Setup : Form {
  ComboBox list;
  Survey plan;
  bool busy,done,expanded;
- System.Windows.Forms.Timer timer;
  Label TextAt(string t,int x,int y,int w,int h,float size,Color c,bool bold){
   var l=new Label{Text=t,Left=x,Top=y,Width=w,Height=h,ForeColor=c,BackColor=Color.Transparent,AutoEllipsis=true,UseMnemonic=false,TextAlign=ContentAlignment.MiddleLeft,Font=new Font("Yu Gothic UI",size,bold?FontStyle.Bold:FontStyle.Regular)};
   Controls.Add(l);return l;
@@ -165,18 +172,11 @@ class Setup : Form {
   primary.Enabled=false;back.Click+=(s,e)=>Close();
   primary.Click+=async(s,e)=>{if(done){Close();return;}if(plan==null)await Prepare();else await Apply();};
   FormClosing+=(s,e)=>{if(busy)e.Cancel=true;};
-  timer=new System.Windows.Forms.Timer{Interval=1400};
-  timer.Tick+=async(s,e)=>{if(!Running()&&!busy){timer.Stop();await Prepare();}};
   Shown+=async(s,e)=>await Prepare();
  }
  void Busy(bool value){busy=value;primary.Enabled=back.Enabled=list.Enabled=!value;}
  async Task Prepare(){
-  timer.Stop();plan=null;list.Visible=false;collection.Text="";
-  if(Running()){
-   headline.Text="OBS Studio の終了を待っています";
-   details.Text="配信や録画が終わってから OBS を閉じてください。終了を検出すると、自動でシーン一覧を読み込みます。";
-   primary.Text="OBS の終了待ち";primary.Enabled=false;timer.Start();return;
-  }
+  plan=null;list.Visible=false;collection.Text="";
   Busy(true);primary.Text="確認中…";
   try{
    plan=await Task.Run(()=>{if(!expanded){Expand();expanded=true;}return Call<Survey>("survey");});
@@ -184,21 +184,61 @@ class Setup : Form {
    details.Text="戦績オーバーレイ、設定ドック、自動起動をまとめて登録します。設定をバックアップし、既存の表示位置を引き継ぎます。";
    collection.Text="追加先のシーン   /   "+plan.collection;
    list.Items.Clear();list.Items.AddRange(plan.names);list.SelectedIndex=plan.selected;list.Visible=true;
+   if(Running()){
+    headline.Text="OBS を開いたままセットアップ";
+    details.Text="配信は止まりません。次の画面でドックと表示を追加できます。追加を省略した場合は、次回起動時に下のシーンへ反映します。";
+   }
    primary.Text="インストール";
   }catch(Exception ex){plan=null;headline.Text="OBS の設定を確認してください";details.Text=ex.Message;primary.Text="もう一度確認";}
   finally{Busy(false);}
  }
  async Task Apply(){
-  if(Running()){await Prepare();return;}
   int index=list.SelectedIndex;if(index<0)return;
   Busy(true);primary.Text="登録中…";
   try{
    var result=await Task.Run(()=>Install(plan,index));
+   if(result.live){done=true;Live(result);return;}
    headline.Text="インストールが完了しました";
    details.Text="OBS を起動して「"+plan.names[index]+"」を開いてください。"+(result.docked?"画面下の「"+result.title+"」ドックで表示を調整できます。":"ドックが見えない場合は、メニューの「ドック」から「"+result.title+"」を選択してください。");
    collection.Text="LoL にログインすると戦績を取得します。";
    done=true;list.Visible=false;back.Visible=false;primary.Text="閉じる";
   }catch(Exception ex){Error(ex.Message);plan=null;primary.Text="もう一度確認";}
   finally{Busy(false);}
+ }
+ void Live(Result result){
+  foreach(Control c in Controls)c.Visible=false;
+  ClientSize=new Size(514,564);
+  TextAt("LANE  BRAWL",26,13,260,37,16,mint,true);
+  TextAt("OBS  起動中",365,14,121,35,10,sub,true);
+  TextAt("1    設定ドックを追加",27,59,452,32,14,Color.White,true);
+  TextAt("OBS の「ドック」→「カスタムブラウザドック」を開きます。\n名前を「"+result.title+"」にし、URL を貼り付けて「適用」。\n開いたドックはタイトルをつかんで下段へ移動できます。",28,94,458,80,10.5f,sub,false);
+  var copy=ActionAt(28,458,"ドック URL をコピー",true);copy.Top=180;
+  copy.Click+=(s,e)=>{
+   try{
+    Clipboard.SetText(new Uri(Path.Combine(dest,@"app\dock.html")).AbsoluteUri);
+    copy.Text="コピー済み   ／   OBS の URL 欄に貼り付け";
+   }catch{Error("クリップボードを使用できません。もう一度お試しください。");}
+  };
+  TextAt("2    オーバーレイを表示",27,241,458,32,14,Color.White,true);
+  TextAt("追加したいシーンの OBS プレビューへ、下のボタンをドラッグ。\n配信中のシーンなら、ドロップした時点で視聴者にも見えます。",28,276,461,54,10.5f,sub,false);
+  var pos=new ComboBox{Left=29,Top=342,Width=137,DropDownStyle=ComboBoxStyle.DropDownList,Font=new Font("Yu Gothic UI",11)};
+  pos.Items.AddRange(new string[]{"左上","上中央","右上","左下","下中央","右下"});pos.SelectedIndex=4;Controls.Add(pos);
+  var drag=ActionAt(180,306,"ここから OBS へドラッグ",true);drag.Top=335;drag.Cursor=Cursors.SizeAll;
+  var hint=TextAt(result.already?"登録済みの表示がある場合は、重ねて追加する必要はありません。":"OBS とセットアップは、どちらも通常権限で開いてください。",28,381,458,42,10,Color.FromArgb(255,217,143),false);
+  drag.MouseDown+=(s,e)=>{
+   if(e.Button!=MouseButtons.Left)return;
+   try{
+    string folder=Path.Combine(dest,"app");
+    File.WriteAllText(Path.Combine(folder,"placement.js"),"window.LANE_POSITION="+pos.SelectedIndex+";");
+    var data=new DataObject(DataFormats.FileDrop,new string[]{Path.Combine(folder,"Lane Brawl.html")});
+    if(drag.DoDragDrop(data,DragDropEffects.Copy)!=DragDropEffects.None){
+     hint.Text="OBS のプレビューで表示を確認してください。スタジオモードでは、切り替え後に配信に反映されます。";
+    }else hint.Text="OBS プレビュー上にドロップしてください。OBS の権限もご確認ください。";
+   }catch(Exception ex){Error(ex.Message);}
+  };
+  TextAt("この画面は閉じてOKです。OBS 終了時に自動起動を登録します。\n画面キャプチャ配信では設定画面の映り込みにご注意ください。",28,424,458,59,10,sub,false);
+  var close=ActionAt(311,175,"閉じる",false);close.Top=498;close.Click+=(s,e)=>Close();
+  var open=ActionAt(28,262,"表示ファイルの場所を開く",false);open.Top=498;
+  open.Click+=(s,e)=>Process.Start("explorer.exe","/select,\""+Path.Combine(dest,@"app\Lane Brawl.html")+"\"");
  }
 }

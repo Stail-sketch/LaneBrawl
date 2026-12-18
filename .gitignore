@@ -24,4 +24,6 @@
 !installer/board.png
 !installer/lane.ico
 !installer/register.cjs
+!installer/Session.cs
+!installer/live.html
 
