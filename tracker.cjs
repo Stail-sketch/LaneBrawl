@@ -1,0 +1,225 @@
+'use strict';
+const fs=require('node:fs'),path=require('node:path'),https=require('node:https'),crypto=require('node:crypto');
+const root=process.send?process.cwd():__dirname;
+const queue='RANKED_SOLO_5x5',tiers=['IRON','BRONZE','SILVER','GOLD','PLATINUM','EMERALD','DIAMOND','MASTER','GRANDMASTER','CHALLENGER'];
+const day=ms=>new Date(ms+32400000).toISOString().slice(0,10);
+const hash=s=>crypto.createHash('sha256').update(s).digest('hex').slice(0,20);
+function fault(code){throw new Error(code)}
+function normalize(row){
+ if(!row||!row.tier||row.tier==='NONE'||row.tier==='UNRANKED')return {rank:'UNRANKED',lp:null,total:null,w:null,l:null};
+ const i=tiers.indexOf(row.tier),div=row.rank||row.division,j=['IV','III','II','I'].indexOf(div);
+ if(i<0||i<7&&j<0||![row.wins,row.losses,row.leaguePoints].every(n=>Number.isSafeInteger(n)&&n>=0))fault('format');
+ return {rank:row.tier+(i>=7?'':' '+div),lp:row.leaguePoints,total:i>=7?2800+row.leaguePoints:i*400+j*100+row.leaguePoints,w:row.wins,l:row.losses};
+}
+function request(hostname,route,options){
+ return new Promise((ok,bad)=>{
+  const req=https.get({hostname,path:route,method:'GET',agent:false,...options},res=>{
+   if(res.statusCode!==200){
+    res.resume();const err=new Error('HTTP'+res.statusCode);
+    err.delay=Number(res.headers['retry-after'])||0;bad(err);return
+   }
+   let body='';res.setEncoding('utf8');res.on('data',d=>{body+=d;if(body.length>12000000)req.destroy(new Error('limit'))});
+   res.on('error',bad);res.on('end',()=>{try{ok(JSON.parse(body))}catch{bad(new Error('format'))}})
+  });req.on('error',bad);
+  const timer=setTimeout(()=>req.destroy(new Error('timeout')),8000);req.on('close',()=>clearTimeout(timer))
+ })
+}
+function localClient(){
+ let lock;
+ try{lock=fs.readFileSync(path.join(process.env.LANE_LOL_DIR||'C:/Riot Games/League of Legends','lockfile'),'utf8').trim().split(':')}catch{fault('waiting')}
+ const [app,pid,port,token,protocol]=lock;
+ if(app!=='LeagueClient'||protocol!=='https'||!/^\d+$/.test(port)||!token)fault('waiting');
+ const ca=fs.readFileSync(path.join(__dirname,'riot-ca.pem'));
+ return route=>request('127.0.0.1',route,{port:+port,auth:'riot:'+token,ca,rejectUnauthorized:true,checkServerIdentity:(_,cert)=>cert.subject.CN==='rclient'?undefined:new Error('identity')})
+}
+async function local(){
+ const get=localClient(),user=await get('/lol-summoner/v1/current-summoner');
+ if(!user.puuid)fault('waiting');
+ const stats=await get('/lol-ranked/v1/current-ranked-stats');
+ const r=normalize(stats.queues?.find(q=>q.queueType===queue)??stats.queueMap?.[queue]);
+ return {account:hash('local'+user.puuid),r,source:'League Client API',history:async()=>{
+  const data=await get('/lol-match-history/v1/products/lol/current-summoner/matches?begIndex=0&endIndex=19');
+  const list=[];
+  for(const match of data.games.games){
+   if(match.queueId!==420)continue;
+   const id=match.participantIdentities?.find(a=>a.player?.puuid===user.puuid)?.participantId;
+   const p=match.participants?.find(a=>a.participantId===id)?.stats;
+   if(!p||typeof p.win!=='boolean'||p.gameEndedInEarlySurrender||match.endOfGameResult==='Abort')continue;
+   list.push({end:match.gameCreation+match.gameDuration*1000,win:p.win})
+  }
+  return list
+ }}
+}
+const routes={jp1:'asia',kr:'asia',na1:'americas',br1:'americas',la1:'americas',la2:'americas',euw1:'europe',eun1:'europe',tr1:'europe',ru:'europe',me1:'europe',oc1:'sea',sg2:'sea',vn2:'sea',tw2:'sea'};
+let cached;
+async function web(){
+ const key=process.env.RIOT_API_KEY,platform=(process.env.LANE_PLATFORM||'jp1').toLowerCase(),cluster=routes[platform];
+ if(!key||typeof cluster!=='string')fault('config');
+ const get=(reg,url)=>request(reg+'.api.riotgames.com',url,{headers:{'X-Riot-Token':key}});
+ let name=process.env.LANE_RIOT_ID;
+ if(!name){const u=await localClient()('/lol-summoner/v1/current-summoner');name=u.gameName+'#'+u.tagLine}
+ const parts=name.split('#');if(parts.length!==2||parts.some(v=>!v))fault('config');
+ if(!cached||cached.name!==name){
+  const data=await get(cluster,'/riot/account/v1/accounts/by-riot-id/'+parts.map(encodeURIComponent).join('/'));
+  if(!data.puuid)fault('config');cached={name,id:encodeURIComponent(data.puuid)}
+ }
+ const id=cached.id,rows=await get(platform,'/lol/league/v4/entries/by-puuid/'+id);
+ if(!Array.isArray(rows))fault('format');
+ return {account:hash('web'+id),r:normalize(rows.find(q=>q.queueType===queue)),source:'Riot Web API',history:async()=>{
+  const ids=await get(cluster,'/lol/match/v5/matches/by-puuid/'+id+'/ids?queue=420&count=6');
+  const list=[];
+  for(const mid of ids){
+   const {info}=await get(cluster,'/lol/match/v5/matches/'+encodeURIComponent(mid));
+   const p=info.participants?.find(a=>a.puuid===decodeURIComponent(id));if(info.queueId===420&&p&&!p.gameEndedInEarlySurrender)list.push({end:info.gameEndTimestamp,win:p.win})
+  }
+  return list
+ }}
+}
+function begin(session,now){return {session,date:day(now),since:now,w:0,l:0,s:0,net:0,event:null,seq:0,rank:null,lp:null,base:null,last:null}}
+function delta(old,r){
+ if(old===null||old.w===null||r.w===null)return [0,0];
+ return [r.w-old.w,r.l-old.l]
+}
+function update(s,sample,history,now){
+ const {account,source,r}=sample;
+ if(s.date!==day(now)||s.account&&s.account!==account)s=begin(s.session,now);
+ const prev=s.last;
+ if(prev&&r.w===null&&prev.w!==null)fault('pending');
+ const [dw,dl]=delta(prev,r);
+ if(dw<0||dl<0)s=begin(s.session,now);
+ const first=!s.last||s.last.total===null;
+ if(first)s.base=r.total;
+ const oldNet=s.net;
+ if(!first&&dw+dl>0){
+  let order=history.filter(h=>h.end>=s.since-3000).sort((a,b)=>b.end-a.end).slice(0,dw+dl).reverse().map(h=>h.win?1:-1);
+  if(order.length!==dw+dl||order.filter(x=>x===1).length!==dw){
+   order=dw&&dl?[]:Array(minCount(dw+dl)).fill(dw?1:-1)
+  }
+  s.w+=dw;s.l+=dl;
+  if(!order.length)s.s=0;
+  for(const d of order)s.s=s.s*d>0?s.s+d:d;
+  const last=order.at(-1)||0;
+  const up=r.total>prev.total;
+  const mode=r.rank!==prev.rank?(up?'up':'down'):last>0?'win':last<0?'loss':'sync';
+  s.event={at:now,mode,seq:++s.seq,diff:r.total-s.base-oldNet,dir:last,previous:prev.rank,oldLP:prev.lp};
+ }
+ s.net=r.total===null?0:r.total-s.base;s.rank=r.rank;s.lp=r.lp;s.account=account;s.source=source;s.last=r;s.updated=now;
+ return s
+}
+function minCount(n){return Math.min(n,500)}
+function publicView(s,status){
+ const {date,since,w,l,s:streak,net,rank,lp,updated,source,event}=s;
+ return {date,since,w,l,s:streak,net,rank,lp,seasonW:s.last?.w??null,seasonL:s.last?.l??null,
+  updated,source,event,status,heartbeat:Date.now()}
+}
+function writeAtomic(file,body){
+ const tmp=file+'.new';fs.writeFileSync(tmp,body,'utf8');fs.renameSync(tmp,file)
+}
+// The dock and the scene share this catalog, including existing saved IDs.
+const frameCount=require('./frames.js').titles.length;
+const validFrame=n=>Number.isInteger(n)&&n>=0&&n<frameCount;
+const validTime=n=>Number.isInteger(n)&&n>=5&&n<=600;
+const validMode=m=>['auto','today','season'].includes(m);
+function frameControl(folder,publish){
+ const file=path.join(folder,'frame.json');
+ const pref={frame:0,displayMode:'auto',todaySec:60,seasonSec:30,cycleStart:Date.now(),control:null};
+ try{
+  const p=JSON.parse(fs.readFileSync(file,'utf8'));
+  if(validFrame(p.frame))pref.frame=p.frame;
+  if(validMode(p.displayMode))pref.displayMode=p.displayMode;
+  for(const k of ['todaySec','seasonSec'])if(validTime(p[k]))pref[k]=p[k];
+ }catch{}
+ const token=crypto.randomBytes(24).toString('hex');
+ const server=require('node:http').createServer({maxHeaderSize:4096,requestTimeout:3000},(req,res)=>{
+  const origin=req.headers.origin;
+  const choice=req.url.slice(token.length+2);
+  const fields=choice.split('/');
+  const frame=Number(fields[0]);
+  const config={frame,displayMode:pref.displayMode,todaySec:pref.todaySec,seasonSec:pref.seasonSec};
+  const done=code=>{res.writeHead(code,{'Connection':'close','Cache-Control':'no-store'});res.end()};
+  if(!pref.control||req.headers.host!=='127.0.0.1:'+pref.control.port||
+     !['null','file://'].includes(origin)||!req.url.startsWith('/'+token+'/'))return done(403);
+  const action=choice==='check'||/^fault\/\d+\.\d+\.\d+$/.test(choice);
+  if(!action&&(!validFrame(frame)||String(frame)!==fields[0]))return done(403);
+  if(!action&&fields.length!==1){
+   if(fields.length!==4||!validMode(fields[1]))return done(403);
+   config.displayMode=fields[1];
+   for(const [i,k] of [[2,'todaySec'],[3,'seasonSec']]){
+    const n=Number(fields[i]);
+    if(!validTime(n)||String(n)!==fields[i])return done(403);
+    config[k]=n
+   }
+  }
+  res.setHeader('Access-Control-Allow-Origin',origin);
+  if(req.method==='OPTIONS'){
+   res.setHeader('Access-Control-Allow-Methods','POST');
+   res.setHeader('Access-Control-Allow-Private-Network','true');
+   return done(204)
+  }
+  if(req.method!=='POST'||req.headers['transfer-encoding']||Number(req.headers['content-length']||0)!==0)return done(405);
+  if(action){
+   if(!process.send)return done(503);
+   process.send(choice==='check'?{type:'check'}:{type:'uiFault',version:fields[1]});return done(204)
+  }
+  try{writeAtomic(file,JSON.stringify(config))}catch{return done(500)}
+  if(['displayMode','todaySec','seasonSec'].some(k=>config[k]!==pref[k]))pref.cycleStart=Date.now();
+  Object.assign(pref,config);publish();done(204)
+ });
+ server.maxConnections=8;server.setTimeout(4000);
+ server.on('error',()=>{pref.control=null;publish()});
+ server.listen(0,'127.0.0.1',()=>{
+  pref.control={port:server.address().port,token};publish()
+ });
+ return {pref,server}
+}
+async function main(){
+ const pid=Number(process.argv[2]),sid=process.argv[3];
+ if(!Number.isSafeInteger(pid)||pid<1||!sid||!/^\d+-\d+$/.test(sid))return;
+ const sessionFile=path.join(root,'session.json'),display=path.join(root,'live-state.js');
+ let s=begin(sid,Date.now());
+ try{const old=JSON.parse(fs.readFileSync(sessionFile,'utf8'));if(old.session===sid&&old.date===s.date)s=old}catch{}
+ let status='starting',next=0,busy=false,lastDay=s.date;
+ const {pref}=frameControl(root,publish);
+ if(process.send){
+  process.on('disconnect',()=>process.exit(0));
+  if(Number(process.env.LANE_CYCLE)>0)pref.cycleStart=Number(process.env.LANE_CYCLE)
+ }
+ function publish(){
+  try{
+   const data={...publicView(s,status),...pref};
+   if(process.send)process.send({type:'snapshot',data});
+   else writeAtomic(display,'window.LANE_STATE='+JSON.stringify(data)+';')
+  }catch{}
+ }
+ function save(){try{writeAtomic(sessionFile,JSON.stringify(s))}catch{status='storage'}publish()}
+ const source=process.env.RIOT_API_KEY?web:local;
+ async function refresh(){
+  if(busy)return;
+  busy=true;
+  try{
+   const stamp=s.since,resp=await source();
+   let records=[];const [a,b]=delta(s.last,resp.r);
+   if(a>0&&b>0){try{records=await resp.history()}catch(err){if(err.delay)next=Date.now()+err.delay*1000}}
+   if(stamp!==s.since||day(Date.now())!==s.date){next=0;return}
+   const wasReady=s.last?.w!=null;
+   s=update(s,resp,records,Date.now());
+   if(!wasReady&&s.last?.w!=null)pref.cycleStart=Date.now();
+   status='ok';save();
+   next=Math.max(next,Date.now()+(source===web?20000:8500))
+  }catch(e){
+   status=e.message==='waiting'?'waiting':e.message==='config'?'config':e.message==='HTTP429'?'rate':source===web&&['HTTP403','HTTP401'].includes(e.message)?'key':e.message==='pending'?'pending':'offline';
+   next=Date.now()+Math.max((status==='key'?60:status==='rate'?60:status==='waiting'?5:12),Number(e.delay)||0)*1000;
+   publish()
+  }finally{busy=false}
+ }
+ function tick(){
+  try{process.kill(pid,0)}catch(e){if(e.code!=='EPERM')process.exit(0)}
+  const now=Date.now();
+  if(day(now)!==lastDay){lastDay=day(now);s=begin(sid,now);status='starting';next=0;save()}
+  if(now>=next)void refresh()
+ }
+ publish();tick();setInterval(tick,1000);setInterval(publish,5000)
+}
+if(require.main===module)main().catch(()=>process.exit(2));
+module.exports={main,local,web,normalize,begin,day,delta,update,publicView,frameControl};
+

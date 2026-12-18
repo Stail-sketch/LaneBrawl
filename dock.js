@@ -1,0 +1,158 @@
+'use strict';
+function makeDock(view){
+ const id=k=>document.getElementById(k);
+ const label={starting:'接続を確認中',waiting:'LoLの起動待ち',ok:'接続中',key:'APIキーを確認',config:'Riot IDを確認',rate:'取得制限・再試行中',pending:'ランク反映待ち',offline:'再接続中',storage:'保存先を確認',off:'OBSスクリプト待ち'};
+ const titles={today:'今日の成績',season:'シーズン成績'};
+ const prefs=s=>({frame:s.frame??0,displayMode:s.displayMode||'auto',todaySec:s.todaySec||60,seasonSec:s.seasonSec||30});
+ const path=p=>[p.frame,p.displayMode,p.todaySec,p.seasonSec].join('/');
+ const pages=Object.keys(titles);
+ let current=null,draft=prefs({}),anchor=0,dirty=false,writing=false,debounce,notice='',revision=0,confirmed='',deadline=0;
+ const picker=id('frame');
+ const phases={idle:'自動更新オン',checking:'更新を確認中…',current:'最新版です',updated:'更新しました',
+  applying:'更新を適用中…',offline:'接続できません。後で再確認します',rollback:'前のバージョンに戻しました',
+  rejected:'更新を検証できませんでした',incomplete:'配布ファイル待ち',unpublished:'初回リリース待ち',disabled:'自動更新オフ'};
+ function showUpdate(s){
+  const info=s.update;
+  id('version').hidden=!info;
+  if(!info)return;
+  const status=phases[info.phase]||phases.idle;
+  const warn=['rollback','rejected','incomplete','offline'].includes(info.phase);
+  id('version').toggleAttribute('data-bad',warn);
+  id('build').textContent='v'+s.build+(warn?' !':'');
+  id('version').title=status+' ・ クリックで更新確認';
+  id('updateInfo').textContent=status+(info.checked?'　'+new Date(info.checked).toLocaleTimeString('ja-JP',{hour:'2-digit',minute:'2-digit'}):'');
+ }
+ id('version').onclick=async()=>{
+  const ctl=current?.control;
+  id('updateInfo').hidden=!id('updateInfo').hidden;
+  if(id('updateInfo').hidden||!ctl||Date.now()-current.update.checked<60000)return;
+  try{
+   await fetch('http://127.0.0.1:'+ctl.port+'/'+ctl.token+'/check',{method:'POST',credentials:'omit',redirect:'error',signal:AbortSignal.timeout(4000)})
+  }catch{id('updateInfo').textContent='再接続中です'}
+ };
+ LaneFrames.titles.forEach((title,i)=>picker.add(new Option(title,String(i))));
+ const clamp=n=>Math.min(600,Math.max(5,n));
+ const display=()=>({...current,...draft,cycleStart:anchor});
+ const active=()=>lanePage(display()).season?'season':'today';
+ const saved=(text,busy)=>{
+  window.parent.postMessage({type:'lane-saving',busy:!!busy&&text==='保存中…'},'*');
+  id('saved').textContent=text;
+  id('save').toggleAttribute('data-busy',busy)
+ };
+ function help(){
+  const compatible=current?.control&&current?.displayMode;
+  id('controls').disabled=!compatible;
+  id('note').textContent=notice||(!compatible?'OBSの再起動後に設定できます':
+   current.seasonW==null&&draft.displayMode!=='today'?'ランク戦績を取得するとシーズン成績を表示します':'')
+ }
+ function clock(){
+  if(!current)return;
+  const p=lanePage(display()),key=p.season?'season':'today';
+  const auto=draft.displayMode==='auto';
+  id('timer').textContent=auto?(p.remaining==null?'待機中':'あと '+p.remaining+' 秒'):'固定表示';
+  for(const k of pages){
+   const on=auto?k===key:draft.displayMode===k;
+   id('box-'+k).classList.toggle('current',on);
+   id('fix-'+k).setAttribute('aria-pressed',String(on));
+   id('progress-'+k).style.transform='scaleX('+(on?p.progress:0)+')'
+  }
+  const w=p.season?current.seasonW:current.w,l=p.season?current.seasonL:current.l;
+  id('wins').textContent=w+'勝';id('losses').textContent=l+'敗';
+  id('change').textContent=p.season?(w+l?(100*w/(w+l)).toFixed(1)+'%':'—%'):
+   (current.lp==null?'—':(current.net>0?'+':'')+current.net)+' LP';
+  id('numbers').title=titles[key]
+ }
+ function render(){
+  if(!current)return;
+  const auto=draft.displayMode==='auto';
+  id('auto').setAttribute('aria-checked',String(auto));
+  id('pages').classList.toggle('fixed',!auto);
+  if(picker.value!==String(draft.frame))picker.value=String(draft.frame);
+  for(const k of pages){
+   const n=draft[k+'Sec'],input=id(k);
+   if(input!==document.activeElement)input.value=String(n);
+   id('minus-'+k).disabled=n<=5;
+   id('plus-'+k).disabled=n>=600
+  }
+  clock();help();view.setData(display())
+ }
+ function receive(s){
+  const changed=current?.control?.token!==s.control?.token;
+  current=s;
+  showUpdate(s);
+  id('status').className='status '+(s.status==='ok'?'ok':'');
+  id('status').textContent=s.status==='ok'?(s.source==='Riot Web API'?'Riot API 接続中':'LoL 接続中'):label[s.status]||label.off;
+  id('status').title=s.updated?'最終取得 '+new Date(s.updated).toLocaleTimeString('ja-JP',{timeZone:'Asia/Tokyo'}):'ソロ・デュオ専用';
+  document.documentElement.style.setProperty('--tier',LaneFrames.palette(s.rank)[1]);
+  id('rank').textContent=s.rank?s.rank+(s.lp==null?'':'  '+s.lp+' LP'):'SOLO / DUO';
+  if(changed){revision++;clearTimeout(debounce);dirty=false;confirmed='';notice=''}
+  if(!dirty&&!writing&&(!confirmed||confirmed===path(prefs(s))||Date.now()>deadline)){
+   draft=prefs(s);anchor=s.cycleStart||s.since;confirmed='';
+   if(!notice)saved(s.control&&s.displayMode?'保存済み':'設定待ち',!s.control||!s.displayMode)
+  }
+  render()
+ }
+ async function flush(){
+  if(writing||!dirty||!current?.control)return;
+  const ctl=current.control,v=revision,payload=path(draft);
+  writing=true;dirty=false;
+  try{
+   const res=await fetch('http://127.0.0.1:'+ctl.port+'/'+ctl.token+'/'+payload,{
+    method:'POST',credentials:'omit',redirect:'error',signal:AbortSignal.timeout(4000)
+   });
+   if(!res.ok)throw new Error();
+   if(v===revision){
+    confirmed=payload;deadline=Date.now()+4000;saved('保存済み',false)
+   }
+  }catch{
+   if(v===revision){
+    confirmed='';draft=prefs(current);anchor=current.cycleStart;
+    saved('未保存',true);notice='保存できませんでした。設定をもう一度変更してください。';
+    for(const k of pages)id(k).value=draft[k+'Sec'];
+    render()
+   }
+  }finally{writing=false;if(dirty)void flush()}
+ }
+ function change(k,value,delay=0){
+  if(id('controls').disabled)return;
+  if(draft[k]===value){if(dirty&&!delay)void flush();return}
+  draft[k]=value;
+  if(k!=='frame')anchor=Date.now();
+  notice='';dirty=true;revision++;saved('保存中…',true);render();
+  clearTimeout(debounce);if(delay)debounce=setTimeout(flush,delay);else void flush()
+ }
+ for(const k of pages){
+  const box=document.createElement('div');box.id='box-'+k;box.className='page';
+  const name=titles[k],prop=k+'Sec';
+  box.innerHTML='<label for="'+k+'">'+name+'</label>'+
+   '<div class="step"><button id="minus-'+k+'" aria-label="'+name+'を5秒短く" title="5秒短く">−</button>'+
+   '<div class="value"><input type="number" id="'+k+'" aria-label="'+name+'の表示秒数" title="5〜600秒を入力" min="5" max="600" step="1" inputmode="numeric" value="'+draft[prop]+'"><span>秒</span></div>'+
+   '<button id="plus-'+k+'" aria-label="'+name+'を5秒長く" title="5秒長く">+</button></div>'+
+   '<span class="progress" id="progress-'+k+'"></span><button class="fix" id="fix-'+k+'">'+name+'</button>';
+  id('pages').appendChild(box);
+  const input=id(k);
+  input.onfocus=()=>input.select();
+  function commit(){
+   const x=input.valueAsNumber;
+   if(!Number.isFinite(x)){input.value=String(draft[prop]);notice='';help();return}
+   const n=clamp(Math.round(x));input.value=String(n);notice='';help();change(prop,n);
+   if(x!==n){notice='表示時間は5〜600秒の整数で設定できます。';help()}
+  }
+  input.oninput=()=>{
+   if(input.value&&input.validity.valid){notice='';help();change(prop,input.valueAsNumber,550)}
+   else {notice='5〜600秒の整数を入力してください。';help()}
+  };
+  input.onblur=commit;
+  input.onkeydown=e=>{if(e.key==='Enter')input.blur()};
+  for(const [dir,step] of [['minus',-5],['plus',5]]){
+   id(dir+'-'+k).onclick=()=>change(prop,clamp(draft[prop]+step))
+  }
+  id('fix-'+k).onclick=()=>change('displayMode',k)
+ }
+ id('auto').onclick=()=>change('displayMode',draft.displayMode==='auto'?active():'auto');
+ picker.onchange=()=>change('frame',Number(picker.value));
+ for(const [k,d] of [['prev',-1],['next',1]])id(k).onclick=()=>change('frame',(draft.frame+d+picker.length)%picker.length);
+ id('test').onclick=()=>view.action(['dance','stomp','join','rare','bump','climb','sleep'][Math.floor(Math.random()*7)]);
+ setInterval(clock,200);
+ return receive
+}
