@@ -1,5 +1,17 @@
 # 配布者向け
 
+## Windows インストーラーの再ビルド
+
+Windows x64 の PowerShell で、リポジトリのルートから次のコマンドを実行します。
+
+```powershell
+.\installer\build.ps1 -WindowsZip .\dist\1.0.0\LaneBrawl-Windows-v1.0.0.zip -OutDir .\dist\setup
+```
+
+公式 Node.js 24.24.0 x64 の ZIP を SHA-256 と実行ファイルの署名で確認し、node.exe と LICENSE を組み込みます。インストーラーは .NET Framework の C# コンパイラで作成します。配布物は生成された LaneBrawl-Setup-v1.0.0.exe だけです。ビルド用フォルダは公開しません。
+
+セットアップのバージョンは v1.0.0 です。アプリの自動更新と独立しており、初回起動時も最新版を確認します。セットアップ自体を更新するときは Setup.cs と build.ps1 の番号、README のリンクも更新します。インストーラーのソースはリポジトリの installer フォルダで管理します。
+
 公開先は https://github.com/Stail-sketch/LaneBrawl です。GitHub 用 ZIP の中身だけをソースとして使ってください。配布前に [Riot 開発者ポータル](https://developer.riotgames.com/docs/lol#league-client-api) で製品と利用エンドポイントを登録し、配布に関する条件を確認してください。
 
 ## リリース作業

@@ -18,4 +18,10 @@
 !frames.js
 !battle.js
 !riot-ca.pem
+!installer/
+!installer/Setup.cs
+!installer/build.ps1
+!installer/board.png
+!installer/lane.ico
+!installer/register.cjs
 

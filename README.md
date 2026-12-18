@@ -2,7 +2,21 @@
 
 Windows 版 OBS Studio 用のソロ・デュオ戦績オーバーレイです。LoL を同じ PC で起動してログインすると、現在ランク・LP・勝敗を表示します。通常は API キーの入力は不要です。
 
+![Lane Brawl の表示例](installer/board.png)
+
+**[Windows 版インストーラーをダウンロード](https://github.com/Stail-sketch/LaneBrawl/releases/download/v1.0.0/LaneBrawl-Setup-v1.0.0.exe)**
+
 ## 初回セットアップ
+
+1. Windows 10 / 11 x64 の標準インストール版 OBS Studio を一度起動し、追加したいシーンコレクションを選んで終了します。ポータブル版は対象外です。
+2. インストーラーを開き、表示先のシーンを確認して「インストール」を押します。Node.js は同梱しています。
+3. OBS を起動して対象シーンを開きます。初回は下中央に追加されます。選択して移動・拡大縮小できます。ドックが見えない場合は「ドック」メニューで「LANE」を選びます。
+
+セットアップは現在の Windows ユーザーの設定だけを変更します。既存のシーン内の配置を引き継ぎ、変更前の OBS 設定は `%LOCALAPPDATA%\LaneBrawl\Backups` に保存します。バックアップは共有しないでください。削除する場合は OBS を閉じ、Windows の「インストールされているアプリ」で「Lane Brawl」をアンインストールします。
+
+インストーラーには Windows 用のコード署名がないため、SmartScreen の警告が表示される場合があります。[公式の配布ページ](https://github.com/Stail-sketch/LaneBrawl/releases/tag/v1.0.0) でファイル名と SHA-256 を確認してください。
+
+## ZIP で手動セットアップする場合
 
 1. Windows x64 に [Node.js 24](https://nodejs.org/) を標準の場所 `C:\Program Files\nodejs\node.exe` にインストールします。ブラウザソース対応の OBS Studio を使います。
 2. [正式リリース](https://github.com/Stail-sketch/LaneBrawl/releases/latest) の Windows 用 ZIP を、書き込み可能で移動しない専用フォルダにすべて展開します。圧縮フォルダの中から起動しないでください。
