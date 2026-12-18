@@ -7,7 +7,7 @@ using System.Windows.Forms;
 using System.Reflection;
 [assembly: AssemblyTitle("Lane Brawl Live Session")]
 [assembly: AssemblyCompany("Stail-sketch")]
-[assembly: AssemblyVersion("1.0.0.1")]
+[assembly: AssemblyVersion("1.0.0.3")]
 // This helper only runs for the OBS session in which the installer was opened.
 class Session {
  static readonly string home=AppDomain.CurrentDomain.BaseDirectory;
@@ -24,31 +24,39 @@ class Session {
      !File.Exists(Path.Combine(Environment.GetEnvironmentVariable("LOCALAPPDATA"),"test-only")))throw new Exception("Isolated tests only");
   try{return Process.GetProcessById(Int32.Parse(Environment.GetEnvironmentVariable("LB_QA_PID")));}catch(ArgumentException){return null;}
 #else
+  // HasExited can require more access than a normal installer has on elevated OBS.
+  // Use the process snapshot; an access error must never mean "safe to edit OBS".
+  int session;
+  using(var self=Process.GetCurrentProcess())session=self.SessionId;
+  Process match=null;
   foreach(string name in new[]{"obs64","obs32"})
    foreach(var p in Process.GetProcessesByName(name)){
-    try{if(!p.HasExited&&p.SessionId==Process.GetCurrentProcess().SessionId)return p;}catch{}
-    p.Dispose();
+    if(match==null&&p.SessionId==session)match=p;
+    else p.Dispose();
    }
-  return null;
+  return match;
 #endif
  }
  static bool IsFresh(){
   return File.GetLastWriteTimeUtc(Path.Combine(app,"live-state.js"))>DateTime.UtcNow.AddSeconds(-12);
  }
  static void Watch(Process obs){
-  var time=(ulong)obs.StartTime.ToUniversalTime().ToFileTimeUtc();
+  ulong time;
+  try{time=(ulong)obs.StartTime.ToUniversalTime().ToFileTimeUtc();}
+  catch(System.ComponentModel.Win32Exception){time=(ulong)obs.Id;}
   string args="service.cjs "+obs.Id+" "+(time>>32)+"-"+(uint)time;
   Process service=null;
   int restarts=0;
   try{
-   while(!obs.HasExited){
+   while(true){
     if(service==null||service.HasExited){
      if(!IsFresh()&&restarts++<4){
       if(service!=null)service.Dispose();
       service=Run(app,args);
      }
     }
-    if(obs.WaitForExit(1800))break;
+    Thread.Sleep(1800);
+    using(var current=FindOBS()){if(current==null||current.Id!=obs.Id)break;}
    }
    if(service!=null)service.WaitForExit(3500);
   }finally{if(service!=null)service.Dispose();}
@@ -56,7 +64,12 @@ class Session {
  static int Main(){
   try{
    bool owner;
-   using(var gate=new Mutex(true,@"Local\LaneBrawl-Live-Setup",out owner)){
+#if QA
+   string gateName=@"Local\LaneBrawl-Test-"+Environment.GetEnvironmentVariable("LB_QA_PID");
+#else
+   string gateName=@"Local\LaneBrawl-Live-Setup";
+#endif
+   using(var gate=new Mutex(true,gateName,out owner)){
     if(!owner)return 0;
     while(true){
      using(var obs=FindOBS()){

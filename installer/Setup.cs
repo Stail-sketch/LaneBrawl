@@ -14,7 +14,7 @@ using System.Threading;
 [assembly: AssemblyProduct("Lane Brawl")]
 [assembly: AssemblyCompany("Stail-sketch")]
 [assembly: AssemblyVersion("1.0.0.0")]
-[assembly: AssemblyFileVersion("1.0.0.2")]
+[assembly: AssemblyFileVersion("1.0.0.3")]
 
 class Setup : Form {
  const string reg=@"Software\Microsoft\Windows\CurrentVersion\Uninstall\LaneBrawl";

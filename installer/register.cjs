@@ -223,7 +223,9 @@ function install(which,live=false,expected=''){
  const dock=dockConfig(c,m.old,false);
  if(!live)add(m,which);
  const manifestData={product:'LaneBrawl',collections:[...new Set([...old.collections,c.name])]};
- const changes=files.filter(f=>!live||!fs.existsSync(path.join(base,f))||['register.cjs','Uninstall.exe'].includes(f)).map(f=>({file:path.join(base,f),source:path.join(__dirname,f)}));
+ const changes=files.filter(f=>!live||!fs.existsSync(path.join(base,f))||['register.cjs','Uninstall.exe'].includes(f)
+  ||(f==='Session.exe'&&!fs.readFileSync(path.join(base,f)).equals(fs.readFileSync(path.join(__dirname,f)))))
+  .map(f=>({file:path.join(base,f),source:path.join(__dirname,f)}));
  const prefs=path.join(m.old,'frame.json'),target=path.join(app,'frame.json');
  if(!same(m.old,app)&&!fs.existsSync(target)&&fs.existsSync(prefs)){
   try{
