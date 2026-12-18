@@ -8,7 +8,7 @@ Windows x64 の PowerShell で、リポジトリのルートから次のコマ�
 .\installer\build.ps1 -WindowsZip .\dist\1.0.0\LaneBrawl-Windows-v1.0.0.zip -OutDir .\dist\setup
 ```
 
-公式 Node.js 24.24.0 x64 の ZIP を SHA-256 と実行ファイルの署名で確認し、node.exe と LICENSE を組み込みます。インストーラーは .NET Framework の C# コンパイラで作成します。配布物は生成された LaneBrawl-LiveSetup-v1.0.0.exe だけです。ビルド用フォルダは公開しません。起動中の OBS があれば Session.exe が一時的にトラッカーを起動し、OBS を閉じた後に設定をマージします。
+公式 Node.js 24.24.0 x64 の ZIP を SHA-256 と実行ファイルの署名で確認し、node.exe と LICENSE を組み込みます。インストーラーは .NET Framework の C# コンパイラで作成します。配布物は生成された LaneBrawl-BrowserSetup-v1.0.0.exe だけです。ビルド用フォルダは公開しません。起動中の OBS があれば Session.exe が一時的にトラッカーを起動し、OBS を閉じた後に設定をマージします。
 
 セットアップのバージョンは v1.0.0 です。アプリの自動更新と独立しており、初回起動時も最新版を確認します。セットアップ自体を更新するときは Setup.cs と build.ps1 の番号、README のリンクも更新します。インストーラーのソースはリポジトリの installer フォルダで管理します。
 

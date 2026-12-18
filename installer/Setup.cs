@@ -14,7 +14,7 @@ using System.Threading;
 [assembly: AssemblyProduct("Lane Brawl")]
 [assembly: AssemblyCompany("Stail-sketch")]
 [assembly: AssemblyVersion("1.0.0.0")]
-[assembly: AssemblyFileVersion("1.0.0.1")]
+[assembly: AssemblyFileVersion("1.0.0.2")]
 
 class Setup : Form {
  const string reg=@"Software\Microsoft\Windows\CurrentVersion\Uninstall\LaneBrawl";
@@ -207,38 +207,30 @@ class Setup : Form {
  }
  void Live(Result result){
   foreach(Control c in Controls)c.Visible=false;
-  ClientSize=new Size(514,564);
+  ClientSize=new Size(520,580);
   TextAt("LANE  BRAWL",26,13,260,37,16,mint,true);
-  TextAt("OBS  起動中",365,14,121,35,10,sub,true);
-  TextAt("1    設定ドックを追加",27,59,452,32,14,Color.White,true);
-  TextAt("OBS の「ドック」→「カスタムブラウザドック」を開きます。\n名前を「"+result.title+"」にし、URL を貼り付けて「適用」。\n開いたドックはタイトルをつかんで下段へ移動できます。",28,94,458,80,10.5f,sub,false);
-  var copy=ActionAt(28,458,"ドック URL をコピー",true);copy.Top=180;
-  copy.Click+=(s,e)=>{
+  TextAt("OBS  起動中",380,14,115,35,10,sub,true);
+  TextAt("1    設定用のドック",27,59,460,31,14,Color.White,true);
+  TextAt("OBS の「ドック」→「カスタムブラウザドック」を開きます。\n名前に「"+result.title+"」と入力し、URL 欄に貼り付けて「適用」。",28,93,464,53,10.5f,sub,false);
+  var dock=ActionAt(28,464,"ドック URL をコピー",true);dock.Top=155;
+  TextAt("2    配信に映すオーバーレイ",27,221,460,32,14,Color.White,true);
+  TextAt("OBS の「ソース」→「＋」→「ブラウザ」→「新規作成」。\n「ローカルファイル」はオフのまま、URL 欄を全部選択して\n下のボタンでコピーした URL に置き換えます。",28,257,464,75,10.5f,sub,false);
+  var overlay=ActionAt(28,464,"オーバーレイ URL をコピー",true);overlay.Top=342;
+  TextAt("幅  320    ×    高さ  152    に設定して「OK」",28,392,464,32,12,mint,true);
+  TextAt(result.already?"すでに登録済みの項目は追加不要です。":"配信中のシーンに追加すると、視聴者にも表示されます。",28,430,464,26,10,Color.FromArgb(255,218,146),false);
+  TextAt("設定後はこの画面を閉じて構いません。OBS の再起動は不要です。\n画面全体の配信では URL や設定画面の映り込みにご注意ください。",28,459,464,50,9.5f,sub,false);
+  var close=ActionAt(319,173,"閉じる",false);close.Top=520;close.Click+=(s,e)=>Close();
+  var open=ActionAt(28,260,"表示ファイルの場所を開く",false);open.Top=520;
+  open.Click+=(s,e)=>Process.Start("explorer.exe","/select,\""+Path.Combine(dest,@"app\overlay.html")+"\"");
+  Action<bool> copy=forDock=>{
    try{
-    Clipboard.SetText(new Uri(Path.Combine(dest,@"app\dock.html")).AbsoluteUri);
-    copy.Text="コピー済み   ／   OBS の URL 欄に貼り付け";
+    string name=forDock?"dock.html":"overlay.html";
+    Clipboard.SetText(new Uri(Path.Combine(dest,"app",name)).AbsoluteUri);
+    dock.Text=forDock?"ドック URL をコピーしました":"ドック URL をコピー";
+    overlay.Text=forDock?"オーバーレイ URL をコピー":"オーバーレイ URL をコピーしました";
    }catch{Error("クリップボードを使用できません。もう一度お試しください。");}
   };
-  TextAt("2    オーバーレイを表示",27,241,458,32,14,Color.White,true);
-  TextAt("追加したいシーンの OBS プレビューへ、下のボタンをドラッグ。\n配信中のシーンなら、ドロップした時点で視聴者にも見えます。",28,276,461,54,10.5f,sub,false);
-  var pos=new ComboBox{Left=29,Top=342,Width=137,DropDownStyle=ComboBoxStyle.DropDownList,Font=new Font("Yu Gothic UI",11)};
-  pos.Items.AddRange(new string[]{"左上","上中央","右上","左下","下中央","右下"});pos.SelectedIndex=4;Controls.Add(pos);
-  var drag=ActionAt(180,306,"ここから OBS へドラッグ",true);drag.Top=335;drag.Cursor=Cursors.SizeAll;
-  var hint=TextAt(result.already?"登録済みの表示がある場合は、重ねて追加する必要はありません。":"OBS とセットアップは、どちらも通常権限で開いてください。",28,381,458,42,10,Color.FromArgb(255,217,143),false);
-  drag.MouseDown+=(s,e)=>{
-   if(e.Button!=MouseButtons.Left)return;
-   try{
-    string folder=Path.Combine(dest,"app");
-    File.WriteAllText(Path.Combine(folder,"placement.js"),"window.LANE_POSITION="+pos.SelectedIndex+";");
-    var data=new DataObject(DataFormats.FileDrop,new string[]{Path.Combine(folder,"Lane Brawl.html")});
-    if(drag.DoDragDrop(data,DragDropEffects.Copy)!=DragDropEffects.None){
-     hint.Text="OBS のプレビューで表示を確認してください。スタジオモードでは、切り替え後に配信に反映されます。";
-    }else hint.Text="OBS プレビュー上にドロップしてください。OBS の権限もご確認ください。";
-   }catch(Exception ex){Error(ex.Message);}
-  };
-  TextAt("この画面は閉じてOKです。OBS 終了時に自動起動を登録します。\n画面キャプチャ配信では設定画面の映り込みにご注意ください。",28,424,458,59,10,sub,false);
-  var close=ActionAt(311,175,"閉じる",false);close.Top=498;close.Click+=(s,e)=>Close();
-  var open=ActionAt(28,262,"表示ファイルの場所を開く",false);open.Top=498;
-  open.Click+=(s,e)=>Process.Start("explorer.exe","/select,\""+Path.Combine(dest,@"app\Lane Brawl.html")+"\"");
+  dock.Click+=(s,e)=>copy(true);
+  overlay.Click+=(s,e)=>copy(false);
  }
 }

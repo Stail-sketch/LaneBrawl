@@ -8,7 +8,14 @@ const manifest=path.join(base,'install.json'),scenesDir=path.join(obs,'basic','s
 const slash=p=>p.replaceAll('\\','/'),same=(x,y)=>typeof x==='string'&&typeof y==='string'&&path.normalize(x).toLowerCase()===path.normalize(y).toLowerCase();
 const sourceName='LANE | Solo Duo';
 const dropped=path.join(app,'Lane Brawl.html');
-const isDrop=o=>o?.id==='browser_source'&&same(o.settings?.local_file,dropped);
+// Preserve an existing browser source, including the earlier HTML drop method.
+function isPlaced(o){
+ if(o?.id!=='browser_source')return false;
+ const s=o.settings||{};
+ if(s.is_local_file!==false&&same(s.local_file,dropped))return true;
+ if(s.is_local_file||typeof s.url!=='string'||!/^file:/i.test(s.url))return false;
+ try{return same(fileURLToPath(s.url),path.join(app,'overlay.html'))}catch{return false}
+}
 const files=['app/loader.js','app/dock.html','app/overlay.html','app/service.cjs','app/updates.cjs','app/lane.lua','app/README.md','app/release.json','app/scene.html','app/panel.html','app/battle.js','app/frames.js','app/dock.js','app/connect.js','app/tracker.cjs','app/riot-ca.pem','app/runtime/node.exe','app/runtime/LICENSE','Uninstall.exe','register.cjs'];
 files.push('Session.exe','app/Lane Brawl.html');
 const read=f=>fs.readFileSync(f,'utf8');
@@ -56,7 +63,7 @@ function findExisting(d){
  const recognized=p=>typeof p==='string'&&(/(?:^|\/)LaneBrawl\/lane\.lua$/i.test(slash(p))||same(p,path.join(app,'lane.lua')));
  const script=scripts.find(s=>recognized(s.path));
  const old=script?path.dirname(script.path):app;
- const source=d.sources.find(o=>o.id==='browser_source'&&[old,app].some(p=>same(o.settings?.local_file,path.join(p,'overlay.html'))))||d.sources.find(isDrop);
+ const source=d.sources.find(o=>o.id==='browser_source'&&o.settings?.is_local_file!==false&&[old,app].some(p=>same(o.settings?.local_file,path.join(p,'overlay.html'))))||d.sources.find(isPlaced);
  return {script,source,old}
 }
 function model(name){
@@ -146,13 +153,12 @@ function add(m,which,linkOnly=false){
  const local=slash(path.join(app,'overlay.html'));
  let src=m.source;
  if(linkOnly){
-  if(src&&!isDrop(src))src.settings.local_file=local;
+  if(src&&!isPlaced(src))src.settings.local_file=local;
   return
  }
  const scene=m.scenes.find(o=>(o.uuid||o.name)===which);
  if(!scene)fail('シーンが変更されました。セットアップを開き直してください。');
- if(isDrop(src))return;
- if(src){src.settings.local_file=local;src.settings.is_local_file=true}
+ if(src){if(!isPlaced(src)){src.settings.local_file=local;src.settings.is_local_file=true}}
  else{
   let label=sourceName;
   for(let n=2;d.sources.some(s=>s.name===label);n++)label=sourceName+' '+n;
@@ -172,7 +178,7 @@ function add(m,which,linkOnly=false){
 function detach(m){
  const d=m.d;
  if(m.script&&same(m.script.path,path.join(app,'lane.lua')))d.modules['scripts-tool']=d.modules['scripts-tool'].filter(x=>x!==m.script);
- const owned=d.sources.filter(s=>isDrop(s)||(s.id==='browser_source'&&same(s.settings?.local_file,path.join(app,'overlay.html'))));
+ const owned=d.sources.filter(s=>isPlaced(s)||(s.id==='browser_source'&&s.settings?.is_local_file!==false&&same(s.settings?.local_file,path.join(app,'overlay.html'))));
  for(const src of owned){
  for(const o of [...d.sources,...(d.groups||[])])if(['scene','group'].includes(o.id)&&Array.isArray(o.settings?.items)){
   o.settings.items=o.settings.items.filter(i=>i.source_uuid!==src.uuid&&(i.source_uuid||i.name!==src.name))
@@ -243,7 +249,7 @@ function finish(){
  for(const n of new Set([pending.collection,c.name])){
   if(safeName(n)&&fs.existsSync(path.join(scenesDir,n)))models.push(model(n))
  }
- const used=models.filter(m=>m.d.sources.some(isDrop));
+ const used=models.filter(m=>m.d.sources.some(o=>isPlaced(o)||(o.id==='browser_source'&&o.settings?.is_local_file!==false&&same(o.settings?.local_file,path.join(app,'overlay.html')))));
  const selected=models.find(m=>path.basename(m.file)===pending.collection);
  const toLink=new Set(used);
  if(selected&&(!used.length||selected.script))toLink.add(selected);
@@ -268,7 +274,7 @@ function remove(){
   for(const name of new Set([...previous.collections,c.name])){
    if(!safeName(name)||!fs.existsSync(path.join(scenesDir,name)))continue;
    const m=model(name);
-   if(!same(m.script?.path,path.join(app,'lane.lua'))&&!same(m.source?.settings?.local_file,path.join(app,'overlay.html'))&&!m.d.sources.some(isDrop))continue;
+   if(!same(m.script?.path,path.join(app,'lane.lua'))&&!same(m.source?.settings?.local_file,path.join(app,'overlay.html'))&&!m.d.sources.some(isPlaced))continue;
    detach(m);changes.push({file:m.file,raw:m.raw,data:JSON.stringify(m.d,null,4),obsFile:true})
   }
   changes.push({file:c.iniFile,raw:c.raw,data:dock.next,obsFile:true})
