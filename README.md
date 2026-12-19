@@ -4,7 +4,13 @@ Windows 版 OBS Studio 用のソロ・デュオ戦績オーバーレイです。
 
 ![Lane Brawl の表示例](installer/board.png)
 
-**[Windows 版 Browser Setup v1.0.1 をダウンロード](https://github.com/Stail-sketch/LaneBrawl/releases/download/v1.0.1/LaneBrawl-BrowserSetup-v1.0.1.exe)**
+**[Windows 版 Browser Setup v1.0.2 をダウンロード](https://github.com/Stail-sketch/LaneBrawl/releases/download/v1.0.2/LaneBrawl-BrowserSetup-v1.0.2.exe)**
+
+## v1.0.2 の変更点
+
+OBS を正常に終了したときに、更新に失敗したと誤判定して旧版へ戻ってしまう問題を修正しました。
+
+自動更新がオンなら、v1.0.0 と v1.0.1 のどちらからも再インストールなしで更新できます。「前のバージョンに戻しました」と表示された場合も対象です。OBS 起動後と約30分ごとの確認で自動的に適用されます。すぐに確認する場合はドックのバージョン番号をクリックしてください。v1.0.2 への切り替え後は、更新の確定まで約30秒間 OBS を開いたままにしてください。
 
 ## v1.0.1 の変更点
 
@@ -19,7 +25,7 @@ Windows 10 / 11 x64 の標準インストール版 OBS Studio 向けです。ポ
 
 ### 配信中に追加する場合
 
-1. OBS を開いたまま **LaneBrawl-BrowserSetup-v1.0.1.exe** を実行し、「インストール」を押します。シーンの選択欄は、手動追加を省略した場合の次回起動先です。
+1. OBS を開いたまま **LaneBrawl-BrowserSetup-v1.0.2.exe** を実行し、「インストール」を押します。シーンの選択欄は、手動追加を省略した場合の次回起動先です。
 2. **設定ドック** は「ドック URL をコピー」を押し、OBS の「ドック」→「カスタムブラウザドック」を開きます。空いている行に名前「LANE」とコピーした URL を入力して「適用」を押します。
 3. **配信用オーバーレイ** は「オーバーレイ URL をコピー」を押し、表示したいシーンの「ソース」→「＋」→「ブラウザ」→「新規作成」を選びます。「ローカルファイル」はオフのまま、既存の URL をすべて消して貼り付け、幅 **320**・高さ **152** にして「OK」を押します。スタジオモードでは本番への切り替え時に表示されます。
 4. 反映されたらセットアップ画面を閉じて構いません。OBS が終了するまで補助アプリが動作し、終了後に自動起動と未登録の項目を設定します。配信中に OBS の設定ファイルを直接書き換えません。
@@ -38,7 +44,7 @@ Windows 10 / 11 x64 の標準インストール版 OBS Studio 向けです。ポ
 
 セットアップは現在の Windows ユーザーの設定だけを変更します。既存のシーン内の配置を引き継ぎ、変更前の OBS 設定は `%LOCALAPPDATA%\LaneBrawl\Backups` に保存します。バックアップは共有しないでください。削除する場合は OBS を閉じ、Windows の「インストールされているアプリ」で「Lane Brawl」をアンインストールします。
 
-インストーラーには Windows 用のコード署名がないため、SmartScreen の警告が表示される場合があります。[公式の配布ページ](https://github.com/Stail-sketch/LaneBrawl/releases/tag/v1.0.1) でファイル名と SHA-256 を確認してください。
+インストーラーには Windows 用のコード署名がないため、SmartScreen の警告が表示される場合があります。[公式の配布ページ](https://github.com/Stail-sketch/LaneBrawl/releases/tag/v1.0.2) でファイル名と SHA-256 を確認してください。
 
 ## ZIP で手動セットアップする場合
 

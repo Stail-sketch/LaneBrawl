@@ -40,7 +40,7 @@ $src=Join-Path $PSScriptRoot 'Setup.cs'
 if($LASTEXITCODE -ne 0){throw 'Uninstall compile error'}
 $payload=Join-Path $base 'setup.zip'
 $flags=@('/target:winexe')
-$name='LaneBrawl-BrowserSetup-v1.0.1.exe'
+$name='LaneBrawl-BrowserSetup-v1.0.2.exe'
 if($TestBuild){$flags=@('/target:exe','/define:QA');$name='QA.exe'}
 & $csc @argsBase @flags ('/out:'+(Join-Path $stage 'Session.exe')) (Join-Path $PSScriptRoot 'Session.cs')
 if($LASTEXITCODE -ne 0){throw 'Session compile error'}

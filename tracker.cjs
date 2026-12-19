@@ -1,6 +1,7 @@
 'use strict';
 const fs=require('node:fs'),path=require('node:path'),https=require('node:https'),crypto=require('node:crypto');
-const root=process.send?process.cwd():__dirname;
+const managed=typeof process.send==='function';
+const root=managed?process.cwd():__dirname;
 const queue='RANKED_SOLO_5x5',tiers=['IRON','BRONZE','SILVER','GOLD','PLATINUM','EMERALD','DIAMOND','MASTER','GRANDMASTER','CHALLENGER'];
 const day=ms=>new Date(ms+32400000).toISOString().slice(0,10);
 const hash=s=>crypto.createHash('sha256').update(s).digest('hex').slice(0,20);
@@ -244,8 +245,8 @@ async function main(){
  try{const old=JSON.parse(fs.readFileSync(sessionFile,'utf8'));if(old.session===sid&&old.date===s.date)s=old}catch{}
  let status='starting',next=0,busy=false,lastDay=s.date;
  const {pref}=frameControl(root,publish);
- if(process.send){
-  process.on('disconnect',()=>process.exit(0));
+ if(managed){
+  process.once('disconnect',()=>process.exit(0));
   if(Number(process.env.LANE_CYCLE)>0)pref.cycleStart=Number(process.env.LANE_CYCLE)
  }
  function publish(){
@@ -277,7 +278,11 @@ async function main(){
   }finally{busy=false}
  }
  function tick(){
-  try{process.kill(pid,0)}catch(e){if(e.code!=='EPERM')process.exit(0)}
+  // Only the supervisor polls OBS in managed mode. Older supervisors
+  // interpret a worker exiting first (even with code 0) as a failed update.
+  if(!managed){
+   try{process.kill(pid,0)}catch(e){if(e.code!=='EPERM')process.exit(0)}
+  }
   const now=Date.now();
   if(day(now)!==lastDay){lastDay=day(now);s=begin(sid,now);status='starting';next=0;save()}
   if(now>=next)void refresh()

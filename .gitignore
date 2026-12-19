@@ -12,6 +12,7 @@
 !service.cjs
 !updates.cjs
 !tracker.cjs
+!shutdown.test.cjs
 !loader.js
 !dock.js
 !connect.js

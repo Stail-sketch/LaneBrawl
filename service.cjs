@@ -23,8 +23,12 @@ function start(root,pid,sid,lookup=updates.latest){
   try{updates.atomic(live,'window.LANE_STATE='+JSON.stringify(data)+';')}catch{}
  }
  function persist(a){updates.atomic(active,JSON.stringify(a));installed=a}
+ function hostAlive(){
+  try{process.kill(pid,0);return true}catch(e){return e.code==='EPERM'}
+ }
  function rollback(){
   if(stopped||requested)return;
+  if(!hostAlive()){stop();return}
   const bad=version;
   let target=trial?installed.version:installed.previous;
   if(target===bad)target=cfg.version;
@@ -58,6 +62,8 @@ function start(root,pid,sid,lookup=updates.latest){
   proc.on('close',()=>{
    if(proc!==worker||stopped)return;
    worker=null;ready=false;starting=false;
+   // A legacy worker may observe the end of OBS before the next timer tick.
+   if(!hostAlive()){stop();return}
    if(requested){launch();return}
    if(trial||version!==cfg.version){rollback();return}
    if(++failures<=3)setTimeout(launch,1500);else {stop();process.exitCode=2}
@@ -80,7 +86,7 @@ function start(root,pid,sid,lookup=updates.latest){
   }finally{checking=false;status()}
  }
  function tick(){
-  try{process.kill(pid,0)}catch(e){if(e.code!=='EPERM'){stop();process.exit(0)}}
+  if(!hostAlive()){stop();process.exit(0)}
   const now=Date.now();
   if(requested)return;
   if((starting&&now-began>12000)||(ready&&now-seen>16000)){
