@@ -32,8 +32,8 @@ fieldset{border:0;margin:0;min-width:0;padding:0;display:grid;gap:9px}
 #auto{height:25px;font-weight:700;font-size:13px;gap:8px;white-space:nowrap}
 .track{display:inline-flex;align-items:center;background:#4a5264;width:36px;height:21px;padding:3px;border-radius:18px;transition:background .15s;flex-shrink:0}
 .track:after{content:"";width:15px;height:15px;border-radius:50%;background:#f3f6ff;transition:transform .15s}
-#auto[aria-checked=true] .track{background:var(--mint)}
-#auto[aria-checked=true] .track:after{transform:translateX(15px);background:#112d2c}
+[role=switch][aria-checked=true] .track{background:var(--mint)}
+[role=switch][aria-checked=true] .track:after{transform:translateX(15px);background:#112d2c}
 #timer{color:var(--mint);font-size:11px;font-weight:600;white-space:nowrap}
 #pages{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px}
 .page{position:relative;overflow:hidden;border:1px solid var(--edge);border-radius:8px;background:var(--panel);padding:6px 5px 7px;min-width:0}
@@ -103,6 +103,62 @@ select{flex:1;min-width:0;height:30px;text-align:center;font-size:13px;font-weig
 #version[data-bad]{color:#ffca83}
 #updateInfo{margin:0 9px 6px;font-size:11px;color:var(--muted)}
 @media(max-width:224px){#version{font-size:10px;padding:0}#version svg,.save svg{display:none}}
+#resetBox{min-width:0;background:var(--panel);border:1px solid var(--edge);border-radius:8px;font-size:12px}
+#resetBox summary{list-style:none;display:flex;align-items:center;gap:5px;flex-wrap:wrap;padding:8px;cursor:pointer;font-weight:600}
+#resetBox summary::-webkit-details-marker{display:none}
+#resetBox summary:after{content:"";height:6px;width:6px;border-right:2px solid var(--muted);border-bottom:2px solid var(--muted);transform:rotate(45deg);margin:-3px 3px 0 1px}
+#resetBox[open] summary:after{transform:rotate(225deg);margin-top:3px}
+#resetSummary{font:600 11px "Segoe UI",Meiryo,sans-serif;color:var(--mint);margin-left:auto}
+#resetSheet{display:grid;gap:10px;padding:10px 9px;border-top:1px solid var(--edge)}
+#resetSheet button[role=switch]{justify-content:space-between;text-align:left;min-height:24px}
+#resetSheet button[role=switch]:before{content:"OFF";margin-left:auto;order:1;font:700 10px "Segoe UI";color:var(--muted)}
+#resetSheet button[aria-checked=true]:before{content:"ON";color:var(--mint)}
+#resetSheet .track{order:2}
+#resetBox[open]{border-color:#427466}
+#resetBox[open] summary{background:#1b3436;border-radius:7px 7px 0 0}
+#resetSheet .row{flex-wrap:wrap}
+#resetSheet .digits{display:flex;align-items:center;gap:3px;color:var(--mint);font-weight:bold}
+.digits select{color:var(--ink);font-size:15px;font-weight:bold;height:30px;border:1px solid #48566c;padding:0 3px;background:#151b26}
+#resetSheet p{margin:0;color:#c0ccdc;font-size:12px;line-height:1.5;overflow-wrap:anywhere}
+#resetNow,#cancelReset,#confirmReset{padding:6px 7px;border:1px solid #576178;border-radius:6px;font-weight:600}
+#resetNow{color:#ffca90;border-color:#815d3d;background:#382d25}
+#resetNow:hover:not(:disabled){background:#533d2d}
+#askReset{display:grid;gap:7px}
+#askReset .row>*{flex:1 1 72px}
+#confirmReset{color:#2c190c;background:#ffcf94;border-color:#ffcf94}
+#resetFeedback{color:var(--mint);font-size:11px}
+#resetFeedback:empty{display:none}
+#resetFeedback[data-error]{color:#ffa69f}
+@media(max-width:209px){#resetBox summary{font-size:11px}#resetSheet{padding:7px 5px}.digits select{font-size:12px}}
+@media(min-width:450px) and (max-height:430px){main{align-items:start}#preview{align-self:start}canvas{height:clamp(96px,calc(100vh - 60px),min(23vw,235px))}}
+@media(max-height:440px){
+ #controls:has(#resetBox[open])>:not(#resetBox){display:none}
+ #resetSheet{gap:6px;padding:7px 9px}
+ #resetBox summary{padding:6px 8px}
+ #resetSheet button[role=switch]{min-height:22px}
+}
+@media(max-height:310px){
+ #resetBox{order:-1}
+ #resetSheet{gap:4px;padding:5px 8px}
+ #resetSheet p{font-size:11px}
+ #resetNow{padding:4px 6px}
+ main{padding-block:5px;gap:6px}
+ #resetBox summary{padding:5px 8px}
+ #controls:has(#resetBox[open]) #resetSheet:has(#askReset:not([hidden]))>:is(button[role=switch],.row,#resetHint){display:none}
+}
+@media(max-width:449px) and (max-height:390px){
+ main:has(#resetBox[open]) #preview{display:none}
+ main:has(#resetBox[open]) #readout{display:flex}
+}
+@media(min-width:760px) and (max-height:310px){
+ main{grid-template-columns:minmax(0,1fr) minmax(400px,52%)}
+ #resetSheet{grid-template-columns:1fr 1fr;align-items:center;gap:8px 14px;padding:9px}
+ #resetSheet>button[role=switch]{grid-column:1}
+ #resetSheet>.row{grid-column:2;grid-row:1 / 3;justify-content:center;flex-direction:column}
+ #resetHint,#resetFeedback,#askReset{grid-column:1/-1}
+ #resetNow{grid-column:1/-1}
+}
+@media(max-width:237px){#resetSheet button[role=switch]:before{display:none}}
 </style>
 <body data-view="dock">
 <header>
@@ -131,6 +187,22 @@ select{flex:1;min-width:0;height:30px;text-align:center;font-size:13px;font-weig
     <button id="next" aria-label="次の枠"><svg viewBox="0 0 20 20"><path d="m8 5 5 5-5 5"/></svg></button>
    </div>
   </div>
+  <details id="resetBox">
+   <summary><svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="7.5"/><path d="M10 5v5l3 2"/></svg>戦績リセット<span id="resetSummary"></span></summary>
+   <div id="resetSheet">
+    <button type="button" id="resetOnStart" role="switch" aria-checked="true">OBS起動時にリセット<span class="track"></span></button>
+    <button type="button" id="resetDaily" role="switch" aria-checked="true">毎日リセット<span class="track"></span></button>
+    <div class="row"><span>時刻（日本時間）</span><div class="digits"><select id="resetHour" aria-label="リセット時刻の時"></select>：<select id="resetMin" aria-label="リセット時刻の分"></select></div></div>
+    <p id="resetHint"></p>
+    <button type="button" id="resetNow">今すぐリセット</button>
+    <div hidden id="askReset">
+     <b id="resetQuestion">今日の成績をリセットしますか？</b>
+     <p>勝敗・連勝連敗・LP増減がゼロに戻ります。現在のランク・LP・シーズン成績は残ります。</p>
+     <div class="row"><button type="button" id="cancelReset">キャンセル</button><button type="button" id="confirmReset">リセットする</button></div>
+    </div>
+    <div role="status" id="resetFeedback"></div>
+   </div>
+  </details>
  </fieldset>
 </main>
 

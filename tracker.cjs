@@ -140,18 +140,38 @@ async function web(){
  }}
 }
 function begin(session,now){return {session,date:day(now),since:now,w:0,l:0,s:0,net:0,event:null,seq:0,rank:null,lp:null,base:null,last:null}}
+const resetDefaults={resetOnStart:true,resetDaily:true,resetMinute:0,scheduleSince:0};
+function resetDue(s,now,pref=resetDefaults){
+ if(!pref.resetDaily)return false;
+ // Compare against the most recent JST boundary, even after a sleep or offline period.
+ const offset=32400000-pref.resetMinute*60000;
+ const boundary=Math.floor((now+offset)/86400000)*86400000-offset;
+ return boundary>Math.max(s.since,pref.scheduleSince||0)
+}
+function clearToday(s,now,rebase=false){
+ const fresh=begin(s.session,now);
+ if(!s.last)return fresh;
+ const {account,source,last,updated,rank,lp}=s;
+ return {...fresh,account,source,last,updated,rank,lp,base:last.total,rebase}
+}
+function restore(old,sid,now,pref){
+ if(!old||!Number.isFinite(old.since)||old.session!==sid&&pref.resetOnStart)return begin(sid,now);
+ const s={...old,session:sid};
+ return resetDue(s,now,pref)?clearToday(s,now,true):s
+}
 function delta(old,r){
  if(old===null||old.w===null||r.w===null)return [0,0];
  return [r.w-old.w,r.l-old.l]
 }
-function update(s,sample,history,now){
+function update(s,sample,history,now,pref=resetDefaults){
  const {account,source,r}=sample;
- if(s.date!==day(now)||s.account&&s.account!==account)s=begin(s.session,now);
+ if(resetDue(s,now,pref)||s.account&&s.account!==account)s=begin(s.session,now);
  const prev=s.last;
  if(prev&&r.w===null&&prev.w!==null)fault('pending');
  const [dw,dl]=delta(prev,r);
  if(dw<0||dl<0)s=begin(s.session,now);
- const first=!s.last||s.last.total===null;
+ const first=!s.last||s.last.total===null||s.rebase;
+ s.date=day(now);s.rebase=false;
  if(first)s.base=r.total;
  const oldNet=s.net;
  if(!first&&dw+dl>0){
@@ -185,14 +205,17 @@ const frameCount=require('./frames.js').titles.length;
 const validFrame=n=>Number.isInteger(n)&&n>=0&&n<frameCount;
 const validTime=n=>Number.isInteger(n)&&n>=5&&n<=600;
 const validMode=m=>['auto','today','season'].includes(m);
-function frameControl(folder,publish){
+function frameControl(folder,publish,manual){
  const file=path.join(folder,'frame.json');
- const pref={frame:0,displayMode:'auto',todaySec:60,seasonSec:30,cycleStart:Date.now(),control:null};
+ const pref={frame:0,displayMode:'auto',todaySec:60,seasonSec:30,...resetDefaults,cycleStart:Date.now(),control:null};
  try{
   const p=JSON.parse(fs.readFileSync(file,'utf8'));
   if(validFrame(p.frame))pref.frame=p.frame;
   if(validMode(p.displayMode))pref.displayMode=p.displayMode;
   for(const k of ['todaySec','seasonSec'])if(validTime(p[k]))pref[k]=p[k];
+  for(const k of ['resetOnStart','resetDaily'])if(typeof p[k]==='boolean')pref[k]=p[k];
+  if(Number.isInteger(p.resetMinute)&&p.resetMinute>=0&&p.resetMinute<1440)pref.resetMinute=p.resetMinute;
+  if(Number.isSafeInteger(p.scheduleSince)&&p.scheduleSince>=0)pref.scheduleSince=p.scheduleSince;
  }catch{}
  const token=crypto.randomBytes(24).toString('hex');
  const server=require('node:http').createServer({maxHeaderSize:4096,requestTimeout:3000},(req,res)=>{
@@ -201,18 +224,28 @@ function frameControl(folder,publish){
   const fields=choice.split('/');
   const frame=Number(fields[0]);
   const config={frame,displayMode:pref.displayMode,todaySec:pref.todaySec,seasonSec:pref.seasonSec};
+  for(const key of Object.keys(resetDefaults))config[key]=pref[key];
   const done=code=>{res.writeHead(code,{'Connection':'close','Cache-Control':'no-store'});res.end()};
   if(!pref.control||req.headers.host!=='127.0.0.1:'+pref.control.port||
      !['null','file://'].includes(origin)||!req.url.startsWith('/'+token+'/'))return done(403);
-  const action=choice==='check'||/^fault\/\d+\.\d+\.\d+$/.test(choice);
+  const reset=/^reset\/\d{1,16}$/.test(choice);
+  const action=reset||choice==='check'||/^fault\/\d+\.\d+\.\d+$/.test(choice);
   if(!action&&(!validFrame(frame)||String(frame)!==fields[0]))return done(403);
   if(!action&&fields.length!==1){
-   if(fields.length!==4||!validMode(fields[1]))return done(403);
+   if(![4,7].includes(fields.length)||!validMode(fields[1]))return done(403);
    config.displayMode=fields[1];
    for(const [i,k] of [[2,'todaySec'],[3,'seasonSec']]){
     const n=Number(fields[i]);
     if(!validTime(n)||String(n)!==fields[i])return done(403);
     config[k]=n
+   }
+   if(fields.length===7){
+    const minute=Number(fields[6]);
+    if(!/^[01]$/.test(fields[4])||!/^[01]$/.test(fields[5])||
+       !Number.isInteger(minute)||minute<0||minute>=1440||String(minute)!==fields[6])return done(403);
+    config.resetOnStart=fields[4]==='1';config.resetDaily=fields[5]==='1';config.resetMinute=minute;
+    // An edit is effective going forward, never retroactively.
+    if(pref.resetMinute!==minute||pref.resetDaily!==config.resetDaily)config.scheduleSince=Date.now()
    }
   }
   res.setHeader('Access-Control-Allow-Origin',origin);
@@ -222,6 +255,10 @@ function frameControl(folder,publish){
    return done(204)
   }
   if(req.method!=='POST'||req.headers['transfer-encoding']||Number(req.headers['content-length']||0)!==0)return done(405);
+  if(reset){
+   if(!manual)return done(503);
+   try{return done(manual(Number(fields[1]))?204:409)}catch{return done(500)}
+  }
   if(action){
    if(!process.send)return done(503);
    process.send(choice==='check'?{type:'check'}:{type:'uiFault',version:fields[1]});return done(204)
@@ -241,10 +278,11 @@ async function main(){
  const pid=Number(process.argv[2]),sid=process.argv[3];
  if(!Number.isSafeInteger(pid)||pid<1||!sid||!/^\d+-\d+$/.test(sid))return;
  const sessionFile=path.join(root,'session.json'),display=path.join(root,'live-state.js');
- let s=begin(sid,Date.now());
- try{const old=JSON.parse(fs.readFileSync(sessionFile,'utf8'));if(old.session===sid&&old.date===s.date)s=old}catch{}
- let status='starting',next=0,busy=false,lastDay=s.date;
- const {pref}=frameControl(root,publish);
+ let old;
+ try{old=JSON.parse(fs.readFileSync(sessionFile,'utf8'))}catch{}
+ let status='starting',next=0,busy=false;
+ const {pref}=frameControl(root,publish,manual);
+ let s=restore(old,sid,Date.now(),pref);
  if(managed){
   process.once('disconnect',()=>process.exit(0));
   if(Number(process.env.LANE_CYCLE)>0)pref.cycleStart=Number(process.env.LANE_CYCLE)
@@ -257,17 +295,23 @@ async function main(){
   }catch{}
  }
  function save(){try{writeAtomic(sessionFile,JSON.stringify(s))}catch{status='storage'}publish()}
+ function manual(expected){
+  if(expected!==s.since)return false;
+  const fresh=clearToday(s,Math.max(Date.now(),s.since+1),status!=='ok');
+  writeAtomic(sessionFile,JSON.stringify(fresh));
+  s=fresh;next=0;publish();return true
+ }
  const source=process.env.RIOT_API_KEY?web:local;
  async function refresh(){
   if(busy)return;
   busy=true;
   try{
-   const stamp=s.since,resp=await source();
+   const initial=s,resp=await source();
    let records=[];const [a,b]=delta(s.last,resp.r);
    if(a>0&&b>0){try{records=await resp.history()}catch(err){if(err.delay)next=Date.now()+err.delay*1000}}
-   if(stamp!==s.since||day(Date.now())!==s.date){next=0;return}
+   if(initial!==s||resetDue(s,Date.now(),pref)){next=0;return}
    const wasReady=s.last?.w!=null;
-   s=update(s,resp,records,Date.now());
+   s=update(s,resp,records,Date.now(),pref);
    if(!wasReady&&s.last?.w!=null)pref.cycleStart=Date.now();
    status='ok';save();
    next=Math.max(next,Date.now()+(source===web?20000:8500))
@@ -284,11 +328,15 @@ async function main(){
    try{process.kill(pid,0)}catch(e){if(e.code!=='EPERM')process.exit(0)}
   }
   const now=Date.now();
-  if(day(now)!==lastDay){lastDay=day(now);s=begin(sid,now);status='starting';next=0;save()}
+  if(resetDue(s,now,pref)){
+   s=clearToday(s,now,status!=='ok'||now-(s.updated||0)>30000);
+   next=0;save()
+  }
   if(now>=next)void refresh()
  }
- publish();tick();setInterval(tick,1000);setInterval(publish,5000)
+ if(old?.session!==sid||old?.since!==s.since)save();else publish();
+ tick();setInterval(tick,1000);setInterval(publish,5000)
 }
 if(require.main===module)main().catch(()=>process.exit(2));
-module.exports={clientDirs,findClient,failure,main,local,web,normalize,begin,day,delta,update,publicView,frameControl};
+module.exports={clientDirs,findClient,failure,main,local,web,normalize,begin,day,delta,update,publicView,frameControl,restore,clearToday,resetDue,resetDefaults};
 

@@ -18,8 +18,9 @@ function makeDock(view){
   offline:'NET-01　戦績を取得できません。自動で再接続します。'
  };
  const titles={today:'今日の成績',season:'シーズン成績'};
- const prefs=s=>({frame:s.frame??0,displayMode:s.displayMode||'auto',todaySec:s.todaySec||60,seasonSec:s.seasonSec||30});
- const path=p=>[p.frame,p.displayMode,p.todaySec,p.seasonSec].join('/');
+ const prefs=s=>({frame:s.frame??0,displayMode:s.displayMode||'auto',todaySec:s.todaySec||60,seasonSec:s.seasonSec||30,
+  resetOnStart:s.resetOnStart??true,resetDaily:s.resetDaily??true,resetMinute:s.resetMinute??0});
+ const path=p=>[p.frame,p.displayMode,p.todaySec,p.seasonSec,+p.resetOnStart,+p.resetDaily,p.resetMinute].join('/');
  const pages=Object.keys(titles);
  let current=null,draft=prefs({}),anchor=0,dirty=false,writing=false,debounce,notice='',revision=0,confirmed='',deadline=0;
  const picker=id('frame');
@@ -46,6 +47,58 @@ function makeDock(view){
   }catch{id('updateInfo').textContent='再接続中です'}
  };
  LaneFrames.titles.forEach((title,i)=>picker.add(new Option(title,String(i))));
+ const digits=n=>String(n).padStart(2,'0');
+ for(const [key,count] of [['resetHour',24],['resetMin',60]]){
+  for(let i=0;i<count;i++)id(key).add(new Option(digits(i),String(i)));
+  id(key).onchange=()=>change('resetMinute',Number(id('resetHour').value)*60+Number(id('resetMin').value))
+ }
+ const resetKeys=['resetOnStart','resetDaily'];
+ for(const key of resetKeys)id(key).onclick=()=>change(key,!draft[key]);
+ let confirming=null,resetting=false;
+ function feedback(text,error=false){
+  id('resetFeedback').textContent=text;id('resetFeedback').toggleAttribute('data-error',error)
+ }
+ function renderReset(){
+  const h=Math.floor(draft.resetMinute/60),m=draft.resetMinute%60;
+  const when=digits(h)+':'+digits(m);
+  for(const key of resetKeys)id(key).setAttribute('aria-checked',String(draft[key]));
+  for(const [key,n] of [['resetHour',h],['resetMin',m]]){
+   if(id(key).value!==String(n))id(key).value=String(n);
+   id(key).disabled=!draft.resetDaily
+  }
+  id('resetSummary').textContent=draft.resetDaily?(draft.resetOnStart?'起動時 ＋ ':'毎日 ')+when:draft.resetOnStart?'起動時のみ':'手動のみ';
+  id('resetHint').textContent=draft.resetOnStart?
+   (draft.resetDaily?'OBSの起動時と毎日 '+when+' に集計を開始します。':'日付が変わっても、OBSを再起動するまで集計を続けます。'):
+   (draft.resetDaily?'OBSを再起動しても、次の '+when+' まで成績を引き継ぎます。':'自動リセットはオフです。手動でリセットするまで成績を引き継ぎます。');
+  id('askReset').hidden=confirming===null;
+  if(confirming!==null)id('resetQuestion').textContent='今日の '+current.w+'勝 '+current.l+'敗 をリセットしますか？';
+  id('resetNow').hidden=confirming!==null;
+  id('resetNow').disabled=dirty||writing||resetting||!Number.isSafeInteger(current?.since);
+  id('confirmReset').disabled=resetting||dirty||writing;
+  id('cancelReset').disabled=resetting
+ }
+ id('resetBox').ontoggle=()=>{
+  if(!id('resetBox').open&&!resetting){confirming=null;feedback('');renderReset()}
+  if(id('resetBox').open)id('resetBox').scrollIntoView({block:'nearest'})
+ };
+ id('resetNow').onclick=()=>{
+  confirming=current.since;feedback('');renderReset();
+  id('cancelReset').focus();id('askReset').scrollIntoView({block:'nearest'})
+ };
+ id('cancelReset').onclick=()=>{confirming=null;renderReset();id('resetNow').focus()};
+ id('confirmReset').onclick=async()=>{
+  const ctl=current?.control;
+  if(!ctl||confirming===null||resetting||confirming!==current.since)return;
+  resetting=true;renderReset();feedback('リセット中…');
+  try{
+   const res=await fetch('http://127.0.0.1:'+ctl.port+'/'+ctl.token+'/reset/'+confirming,{
+    method:'POST',credentials:'omit',redirect:'error',signal:AbortSignal.timeout(4000)
+   });
+   if(!res.ok)throw Error();
+   feedback('今日の成績をリセットしました。')
+  }catch{feedback('リセットを確認できません。現在の成績をご確認ください。',true)}
+  finally{resetting=false;confirming=null;renderReset()}
+ };
  const clamp=n=>Math.min(600,Math.max(5,n));
  const display=()=>({...current,...draft,cycleStart:anchor});
  const active=()=>lanePage(display()).season?'season':'today';
@@ -89,11 +142,12 @@ function makeDock(view){
    id('minus-'+k).disabled=n<=5;
    id('plus-'+k).disabled=n>=600
   }
-  clock();help();view.setData(display())
+  renderReset();clock();help();view.setData(display())
  }
  function receive(s){
   const changed=current?.control?.token!==s.control?.token;
   current=s;
+  if(!resetting&&(changed||confirming!==null&&confirming!==s.since)){confirming=null;feedback('')}
   showUpdate(s);
   id('status').className='status '+(s.status==='ok'?'ok':'');
   id('status').textContent=s.status==='ok'?(s.source==='Riot Web API'?'Riot API 接続中':'LoL 接続中'):label[s.status]||label.off;
@@ -126,13 +180,14 @@ function makeDock(view){
     for(const k of pages)id(k).value=draft[k+'Sec'];
     render()
    }
-  }finally{writing=false;if(dirty)void flush()}
+  }finally{writing=false;renderReset();if(dirty)void flush()}
  }
  function change(k,value,delay=0){
   if(id('controls').disabled)return;
   if(draft[k]===value){if(dirty&&!delay)void flush();return}
   draft[k]=value;
-  if(k!=='frame')anchor=Date.now();
+  if(['displayMode','todaySec','seasonSec'].includes(k))anchor=Date.now();
+  if(!resetting){confirming=null;feedback('')}
   notice='';dirty=true;revision++;saved('保存中…',true);render();
   clearTimeout(debounce);if(delay)debounce=setTimeout(flush,delay);else void flush()
  }

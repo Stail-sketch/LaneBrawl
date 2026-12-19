@@ -13,6 +13,7 @@
 !updates.cjs
 !tracker.cjs
 !shutdown.test.cjs
+!reset.test.cjs
 !loader.js
 !dock.js
 !connect.js
