@@ -24,19 +24,82 @@ function request(hostname,route,options){
   const timer=setTimeout(()=>req.destroy(new Error('timeout')),8000);req.on('close',()=>clearTimeout(timer))
  })
 }
-function localClient(){
- let lock;
- try{lock=fs.readFileSync(path.join(process.env.LANE_LOL_DIR||'C:/Riot Games/League of Legends','lockfile'),'utf8').trim().split(':')}catch{fault('waiting')}
- const [app,pid,port,token,protocol]=lock;
- if(app!=='LeagueClient'||protocol!=='https'||!/^\d+$/.test(port)||!token)fault('waiting');
- const ca=fs.readFileSync(path.join(__dirname,'riot-ca.pem'));
- return route=>request('127.0.0.1',route,{port:+port,auth:'riot:'+token,ca,rejectUnauthorized:true,checkServerIdentity:(_,cert)=>cert.subject.CN==='rclient'?undefined:new Error('identity')})
+// Read only install locations known to Riot. Never put file contents, paths,
+// credentials or raw API errors in the OBS snapshot.
+function clientDirs(env=process.env,read=fs.readFileSync){
+ const dirs=new Map();
+ function add(raw){
+  if(typeof raw!=='string')return;
+  const p=raw.trim().replace(/[\\/]+$/,'');
+  if(!/^[a-z]:[\\/]/i.test(p)||/[\0\r\n]/.test(p))return;
+  const folder=path.win32.normalize(p);
+  dirs.set(folder.toLowerCase(),folder)
+ }
+ add(env.LANE_LOL_DIR);
+ const base=path.join(env.ProgramData||'C:/ProgramData','Riot Games');
+ const live='league_of_legends.live';
+ try{
+  const text=read(path.join(base,'Metadata',live,live+'.product_settings.yaml'),'utf8').replace(/^\uFEFF/,'');
+  const raw=text.match(/^[ \t]*product_install_full_path:[ \t]*("[^"\r\n]*"|'[^'\r\n]*'|[^#\r\n]+)/m)?.[1]?.trim();
+  if(raw?.startsWith('"')){try{add(JSON.parse(raw))}catch{add(raw.slice(1,-1))}}
+  else add(raw?.replace(/^'|'$/g,''))
+ }catch{}
+ try{
+  const meta=JSON.parse(read(path.join(base,'RiotClientInstalls.json'),'utf8').replace(/^\uFEFF/,''));
+  for(const folder of Object.keys(meta.associated_client||{})){
+   if(/[\\/]League of Legends[\\/]*$/i.test(folder))add(folder)
+  }
+ }catch{}
+ add('C:/Riot Games/League of Legends');
+ return [...dirs.values()]
 }
+function findClient(dirs=clientDirs(),read=fs.readFileSync,exists=fs.existsSync){
+ let installed=false,problem,stale;
+ for(const folder of dirs){
+  if(exists(path.join(folder,'LeagueClient.exe')))installed=true;
+  let lock;
+  try{lock=read(path.join(folder,'lockfile'),'utf8').replace(/^\uFEFF/,'').trim().split(':')}
+  catch(e){if(!['ENOENT','ENOTDIR'].includes(e.code))problem='access';continue}
+  const [app,pid,port,token,protocol]=lock;
+  if(lock.length!==5||app!=='LeagueClient'||protocol!=='https'||!/^\d+$/.test(pid)||
+     !/^\d+$/.test(port)||+port<1||+port>65535||!token){problem='lock';continue}
+  // A moved installation may leave a well-formed but dead lockfile behind.
+  const candidate={port:+port,token};
+  try{process.kill(+pid,0)}catch(e){
+   if(e.code==='ESRCH'){stale=candidate;continue}
+  }
+  return candidate
+ }
+ if(stale)return stale;
+ fault(problem||(installed?'waiting':'location'))
+}
+function localClient(){
+ const {port,token}=findClient();
+ const ca=fs.readFileSync(path.join(__dirname,'riot-ca.pem'));
+ return route=>request('127.0.0.1',route,{port,auth:'riot:'+token,ca,rejectUnauthorized:true,checkServerIdentity:(_,cert)=>cert.subject?.CN==='rclient'?undefined:new Error('identity')})
+}
+function failure(e,isWeb){
+ const k=e.message;
+ if(['waiting','location','access','lock','login','config','pending','format'].includes(k))return k;
+ if(k==='HTTP429')return 'rate';
+ if(['HTTP403','HTTP401'].includes(k))return isWeb?'key':'auth';
+ if(k==='identity'||/CERT|SSL|TLS|ISSUER|SELF_SIGNED/.test(e.code||''))return 'certificate';
+ if(!isWeb&&['ECONNREFUSED','ECONNRESET','ETIMEDOUT'].includes(e.code))return 'client';
+ return 'offline'
+}
+
 async function local(){
- const get=localClient(),user=await get('/lol-summoner/v1/current-summoner');
- if(!user.puuid)fault('waiting');
- const stats=await get('/lol-ranked/v1/current-ranked-stats');
- const r=normalize(stats.queues?.find(q=>q.queueType===queue)??stats.queueMap?.[queue]);
+ const get=localClient();
+ let user;
+ try{user=await get('/lol-summoner/v1/current-summoner')}
+ catch(e){if(['HTTP404','HTTP503'].includes(e.message))fault('login');throw e}
+ if(!user?.puuid)fault('login');
+ let stats;
+ try{stats=await get('/lol-ranked/v1/current-ranked-stats')}
+ catch(e){if(['HTTP404','HTTP503'].includes(e.message))fault('pending');throw e}
+ const rows=stats?.queues;
+ if(!Array.isArray(rows)&&!stats?.queueMap)fault('format');
+ const r=normalize((Array.isArray(rows)?rows.find(q=>q.queueType===queue):null)??stats.queueMap?.[queue]);
  return {account:hash('local'+user.puuid),r,source:'League Client API',history:async()=>{
   const data=await get('/lol-match-history/v1/products/lol/current-summoner/matches?begIndex=0&endIndex=19');
   const list=[];
@@ -91,6 +154,7 @@ function update(s,sample,history,now){
  if(first)s.base=r.total;
  const oldNet=s.net;
  if(!first&&dw+dl>0){
+  const before={w:s.w,l:s.l,s:s.s,net:s.net,rank:s.rank,lp:s.lp,seasonW:prev.w,seasonL:prev.l};
   let order=history.filter(h=>h.end>=s.since-3000).sort((a,b)=>b.end-a.end).slice(0,dw+dl).reverse().map(h=>h.win?1:-1);
   if(order.length!==dw+dl||order.filter(x=>x===1).length!==dw){
    order=dw&&dl?[]:Array(minCount(dw+dl)).fill(dw?1:-1)
@@ -101,7 +165,7 @@ function update(s,sample,history,now){
   const last=order.at(-1)||0;
   const up=r.total>prev.total;
   const mode=r.rank!==prev.rank?(up?'up':'down'):last>0?'win':last<0?'loss':'sync';
-  s.event={at:now,mode,seq:++s.seq,diff:r.total-s.base-oldNet,dir:last,previous:prev.rank,oldLP:prev.lp};
+  s.event={at:now,before,mode,seq:++s.seq,diff:r.total-s.base-oldNet,dir:last,previous:prev.rank,oldLP:prev.lp};
  }
  s.net=r.total===null?0:r.total-s.base;s.rank=r.rank;s.lp=r.lp;s.account=account;s.source=source;s.last=r;s.updated=now;
  return s
@@ -207,8 +271,8 @@ async function main(){
    status='ok';save();
    next=Math.max(next,Date.now()+(source===web?20000:8500))
   }catch(e){
-   status=e.message==='waiting'?'waiting':e.message==='config'?'config':e.message==='HTTP429'?'rate':source===web&&['HTTP403','HTTP401'].includes(e.message)?'key':e.message==='pending'?'pending':'offline';
-   next=Date.now()+Math.max((status==='key'?60:status==='rate'?60:status==='waiting'?5:12),Number(e.delay)||0)*1000;
+   status=failure(e,source===web);
+   next=Date.now()+Math.max((status==='key'?60:status==='rate'?60:['waiting','location','login','access','lock','client','pending'].includes(status)?5:12),Number(e.delay)||0)*1000;
    publish()
   }finally{busy=false}
  }
@@ -221,5 +285,5 @@ async function main(){
  publish();tick();setInterval(tick,1000);setInterval(publish,5000)
 }
 if(require.main===module)main().catch(()=>process.exit(2));
-module.exports={main,local,web,normalize,begin,day,delta,update,publicView,frameControl};
+module.exports={clientDirs,findClient,failure,main,local,web,normalize,begin,day,delta,update,publicView,frameControl};
 

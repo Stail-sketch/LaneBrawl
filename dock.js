@@ -2,6 +2,21 @@
 function makeDock(view){
  const id=k=>document.getElementById(k);
  const label={starting:'接続を確認中',waiting:'LoLの起動待ち',ok:'接続中',key:'APIキーを確認',config:'Riot IDを確認',rate:'取得制限・再試行中',pending:'ランク反映待ち',offline:'再接続中',storage:'保存先を確認',off:'OBSスクリプト待ち'};
+ Object.assign(label,{location:'LoLの場所を確認',access:'読み取り不可',lock:'起動処理中',login:'ログイン待ち',auth:'再認証待ち',certificate:'証明書エラー',client:'LoL応答待ち',format:'戦績の形式を確認'});
+ const tips={
+  off:'OBS-01　集計プログラムの応答がありません。OBSの「ツール → スクリプト」に lane.lua が登録されているか確認してください。',
+  location:'LOL-01　LoLの場所を特定できません。インストール先を確認してください。別の場所なら LANE_LOL_DIR で指定できます。',
+  waiting:'LOL-02　LoLの起動情報がありません。Riot Client から League of Legends を開いてください。',
+  access:'LOL-03　LoLの起動情報を読み取れません。OBSとLoLを同じWindowsユーザー・同じ権限で実行してください。',
+  lock:'LOL-04　起動情報を確認中です。自動的に再試行します。',
+  login:'LOL-05　クライアントを検出しました。ログイン後、ホームが表示されるまでお待ちください。',
+  client:'LOL-06　起動情報はありますがLoLから応答がありません。自動で再接続します。',
+  auth:'LOL-07　LoLの認証が更新されるのを待っています。',
+  certificate:'TLS-01　証明書を確認できません。PCの日時とクライアントの更新を確認してください。',
+  pending:'RANK-01　ランクの反映待ちです。自動で再取得します。',
+  format:'RANK-02　戦績を読み取れません。更新がないか確認してください。',
+  offline:'NET-01　戦績を取得できません。自動で再接続します。'
+ };
  const titles={today:'今日の成績',season:'シーズン成績'};
  const prefs=s=>({frame:s.frame??0,displayMode:s.displayMode||'auto',todaySec:s.todaySec||60,seasonSec:s.seasonSec||30});
  const path=p=>[p.frame,p.displayMode,p.todaySec,p.seasonSec].join('/');
@@ -42,7 +57,7 @@ function makeDock(view){
  function help(){
   const compatible=current?.control&&current?.displayMode;
   id('controls').disabled=!compatible;
-  id('note').textContent=notice||(!compatible?'OBSの再起動後に設定できます':
+  id('note').textContent=notice||tips[current.status]||(!compatible?'OBSの再起動後に設定できます':
    current.seasonW==null&&draft.displayMode!=='today'?'ランク戦績を取得するとシーズン成績を表示します':'')
  }
  function clock(){
@@ -152,7 +167,7 @@ function makeDock(view){
  id('auto').onclick=()=>change('displayMode',draft.displayMode==='auto'?active():'auto');
  picker.onchange=()=>change('frame',Number(picker.value));
  for(const [k,d] of [['prev',-1],['next',1]])id(k).onclick=()=>change('frame',(draft.frame+d+picker.length)%picker.length);
- id('test').onclick=()=>view.action(['dance','stomp','join','rare','bump','climb','sleep'][Math.floor(Math.random()*7)]);
+ id('test').onclick=()=>view.demo();
  setInterval(clock,200);
  return receive
 }

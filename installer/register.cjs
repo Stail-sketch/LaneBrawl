@@ -223,7 +223,13 @@ function install(which,live=false,expected=''){
  const dock=dockConfig(c,m.old,false);
  if(!live)add(m,which);
  const manifestData={product:'LaneBrawl',collections:[...new Set([...old.collections,c.name])]};
- const changes=files.filter(f=>!live||!fs.existsSync(path.join(base,f))||['register.cjs','Uninstall.exe'].includes(f)
+ // During an in-place live upgrade, keep the running runtime and OBS files
+ // untouched. Install the script bundle for the next tracker start.
+ const bundle=path.join(app,'release.json'),source=path.join(__dirname,'app');
+ const updates=require(path.join(source,'updates.cjs'));
+ const upgrade=live&&fs.existsSync(bundle)&&updates.newer(json(read(path.join(source,'release.json'))).version,json(read(bundle)).version);
+ const refresh=new Set([...updates.files,'release.json','README.md'].map(n=>'app/'+n));
+ const changes=files.filter(f=>!live||!fs.existsSync(path.join(base,f))||(upgrade&&refresh.has(f))||['register.cjs','Uninstall.exe'].includes(f)
   ||(f==='Session.exe'&&!fs.readFileSync(path.join(base,f)).equals(fs.readFileSync(path.join(__dirname,f)))))
   .map(f=>({file:path.join(base,f),source:path.join(__dirname,f)}));
  const prefs=path.join(m.old,'frame.json'),target=path.join(app,'frame.json');
