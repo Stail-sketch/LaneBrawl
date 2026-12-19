@@ -235,8 +235,8 @@ function install(which,live=false,expected=''){
  const prefs=path.join(m.old,'frame.json'),target=path.join(app,'frame.json');
  if(!same(m.old,app)&&!fs.existsSync(target)&&fs.existsSync(prefs)){
   try{
-   const {frame,displayMode,todaySec,seasonSec,resetOnStart,resetDaily,resetMinute,scheduleSince}=json(read(prefs));
-   changes.push({file:target,data:JSON.stringify({frame,displayMode,todaySec,seasonSec,resetOnStart,resetDaily,resetMinute,scheduleSince})})
+   const {frame,displayMode,todaySec,seasonSec,resetOnStart,resetDaily,resetMinute,scheduleSince,intensity}=json(read(prefs));
+   changes.push({file:target,data:JSON.stringify({frame,displayMode,todaySec,seasonSec,resetOnStart,resetDaily,resetMinute,scheduleSince,intensity})})
   }catch{}
  }
  if(live){

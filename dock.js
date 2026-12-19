@@ -19,11 +19,12 @@ function makeDock(view){
  };
  const titles={today:'今日の成績',season:'シーズン成績'};
  const prefs=s=>({frame:s.frame??0,displayMode:s.displayMode||'auto',todaySec:s.todaySec||60,seasonSec:s.seasonSec||30,
-  resetOnStart:s.resetOnStart??true,resetDaily:s.resetDaily??true,resetMinute:s.resetMinute??0});
- const path=p=>[p.frame,p.displayMode,p.todaySec,p.seasonSec,+p.resetOnStart,+p.resetDaily,p.resetMinute].join('/');
+  resetOnStart:s.resetOnStart??true,resetDaily:s.resetDaily??true,resetMinute:s.resetMinute??0,intensity:s.intensity??1});
+ const path=p=>[p.frame,p.displayMode,p.todaySec,p.seasonSec,+p.resetOnStart,+p.resetDaily,p.resetMinute,p.intensity].join('/');
  const pages=Object.keys(titles);
  let current=null,draft=prefs({}),anchor=0,dirty=false,writing=false,debounce,notice='',revision=0,confirmed='',deadline=0;
- const picker=id('frame');
+ const picker=id('frame'),intensity=id('intensity');
+ intensity.onchange=()=>change('intensity',Number(intensity.value));
  const phases={idle:'自動更新オン',checking:'更新を確認中…',current:'最新版です',updated:'更新しました',
   applying:'更新を適用中…',offline:'接続できません。後で再確認します',rollback:'前のバージョンに戻しました',
   rejected:'更新を検証できませんでした',incomplete:'配布ファイル待ち',unpublished:'初回リリース待ち',disabled:'自動更新オフ'};
@@ -71,7 +72,7 @@ function makeDock(view){
    (draft.resetDaily?'OBSの起動時と毎日 '+when+' に集計を開始します。':'日付が変わっても、OBSを再起動するまで集計を続けます。'):
    (draft.resetDaily?'OBSを再起動しても、次の '+when+' まで成績を引き継ぎます。':'自動リセットはオフです。手動でリセットするまで成績を引き継ぎます。');
   id('askReset').hidden=confirming===null;
-  if(confirming!==null)id('resetQuestion').textContent='今日の '+current.w+'勝 '+current.l+'敗 をリセットしますか？';
+  if(confirming!==null)id('resetQuestion').textContent='今日の '+current.w+' Win / '+current.l+' Lose をリセットしますか？';
   id('resetNow').hidden=confirming!==null;
   id('resetNow').disabled=dirty||writing||resetting||!Number.isSafeInteger(current?.since);
   id('confirmReset').disabled=resetting||dirty||writing;
@@ -125,7 +126,7 @@ function makeDock(view){
    id('progress-'+k).style.transform='scaleX('+(on?p.progress:0)+')'
   }
   const w=p.season?current.seasonW:current.w,l=p.season?current.seasonL:current.l;
-  id('wins').textContent=w+'勝';id('losses').textContent=l+'敗';
+  id('wins').textContent=w+' Win';id('losses').textContent=l+' Lose';
   id('change').textContent=p.season?(w+l?(100*w/(w+l)).toFixed(1)+'%':'—%'):
    (current.lp==null?'—':(current.net>0?'+':'')+current.net)+' LP';
   id('numbers').title=titles[key]
@@ -135,6 +136,10 @@ function makeDock(view){
   const auto=draft.displayMode==='auto';
   id('auto').setAttribute('aria-checked',String(auto));
   id('pages').classList.toggle('fixed',!auto);
+  if(intensity.value!==String(draft.intensity))intensity.value=String(draft.intensity);
+  const hint=['5〜10分','2〜5分','1〜3分','30〜90秒'][draft.intensity];
+  id('pace').textContent='小イベント　'+hint+'ごと';
+  intensity.title='小イベントは約'+hint+'ごと。通常の戦闘速度は変わりません。';
   if(picker.value!==String(draft.frame))picker.value=String(draft.frame);
   for(const k of pages){
    const n=draft[k+'Sec'],input=id(k);

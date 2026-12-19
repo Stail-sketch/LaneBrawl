@@ -200,16 +200,85 @@ function publicView(s,status){
 function writeAtomic(file,body){
  const tmp=file+'.new';fs.writeFileSync(tmp,body,'utf8');fs.renameSync(tmp,file)
 }
-// The dock and the scene share this catalog, including existing saved IDs.
+// The OBS process owns one timeline. Daily resets and scene reloads keep its history.
+// Times are in seconds. Each row is combat, small, medium, rare (min/max).
+const intervals=[
+ [[60,120],[300,600],[1200,1800],[3600,7200]],
+ [[30,60],[120,300],[600,900],[1800,3600]],
+ [[20,40],[60,180],[300,600],[1200,2400]],
+ [[10,30],[30,90],[180,300],[600,1200]]
+];
+const validIntensity=n=>Number.isInteger(n)&&n>=0&&n<intervals.length;
+const lanePools=[
+ ['blast','hunt','dodge','miss','run','tie','hero','shy','aggro','kind','star'],
+ ['rest','nap','drop','ledge','clumsy','lazy','taunt','fake','desert','friends'],
+ ['charge','crowd','save','duel','fans','peace'],
+ ['giant','shells','disco','race','comet','domino','clean','spy','party','riot'],
+ ['golden']
+];
+function laneScheduler(previous,now,level,rng=Math.random){
+ const pick=list=>list[Math.floor(rng()*list.length)];
+ const next=(i,at)=>{
+  const [lo,hi]=i===4?[10800,21600]:intervals[plan.level][i];
+  return at+lo+Math.floor(rng()*(hi-lo+1))
+ };
+ const plan=previous?.format===1&&validIntensity(previous.level)&&previous.due?.length===5?
+  previous:{format:1,level,seed:Math.floor(rng()*100000),due:[],used:{},recent:[],clip:null,free:0,resultAt:0};
+ if(!plan.due.length)plan.due=lanePools.map((_,i)=>next(i,now));
+ function step(at,power,event,streak){
+  let changed=false;
+  if(power!==plan.level){
+   plan.level=power;
+   for(let i=0;i<4;i++)plan.due[i]=next(i,at);
+   changed=true
+  }
+  if(event?.at&&event.at>plan.resultAt){
+   plan.resultAt=event.at;plan.clip=null;
+   plan.free=event.at/1000+4.28+30;
+   changed=true
+  }
+  if(at<plan.free)return changed;
+  const start=at+1.25; // publish ahead of both browser sources' polling intervals
+  for(let i=4;i>=0;i--){
+   if(at<plan.due[i])continue;
+   const eligible=lanePools[i].filter(k=>plan.used[k]==null||
+    (i<3&&start-plan.used[k]>=[0,600,1800][i]));
+   plan.due[i]=next(i,at);changed=true;
+   if(!eligible.length||i===4&&rng()>=.25)continue;
+   const fresh=eligible.filter(k=>!plan.recent.includes(k));
+   const key=pick(fresh.length?fresh:eligible);
+   const side=rng()<.5+Math.max(-.28,Math.min(.28,(streak||0)*.06))?1:-1;
+   const dur=[2.7,4.2,4.4,5.4,6.5][i];
+   const clip={key,start,side,dur,seq:Math.floor(rng()*1000),sides:[]};
+   const mark=k=>{plan.used[k]=start;plan.recent=[k,...plan.recent].slice(0,5)};
+   mark(key);
+   // A pair counts as a single small event. Each participant gets its own cooldown.
+   if(i===1&&power>=2&&!['taunt','fake'].includes(key)&&rng()<(power===3?.8:.35)){
+    const other=eligible.filter(k=>k!==key&&!['taunt','fake'].includes(k));
+    if(other.length){
+     const second=pick(other);mark(second);plan.used[second]=start+.4;
+     clip.sides=[{key,side,start,dur:4},{key:second,side:-side,start:start+.4,dur:3.8}];
+     clip.key=''
+    }
+   }
+   plan.clip=clip;plan.free=start+dur+4;
+   // Keep delayed categories due, but leave a few seconds between scenes.
+   break
+  }
+  return changed
+ }
+ return {plan,step,snapshot:at=>({seed:plan.seed,clip:plan.clip&&at<plan.clip.start+plan.clip.dur?plan.clip:null})}
+}
 const frameCount=require('./frames.js').titles.length;
 const validFrame=n=>Number.isInteger(n)&&n>=0&&n<frameCount;
 const validTime=n=>Number.isInteger(n)&&n>=5&&n<=600;
 const validMode=m=>['auto','today','season'].includes(m);
 function frameControl(folder,publish,manual){
  const file=path.join(folder,'frame.json');
- const pref={frame:0,displayMode:'auto',todaySec:60,seasonSec:30,...resetDefaults,cycleStart:Date.now(),control:null};
+ const pref={frame:0,displayMode:'auto',todaySec:60,seasonSec:30,intensity:1,...resetDefaults,cycleStart:Date.now(),control:null};
  try{
   const p=JSON.parse(fs.readFileSync(file,'utf8'));
+  if(validIntensity(p.intensity))pref.intensity=p.intensity;
   if(validFrame(p.frame))pref.frame=p.frame;
   if(validMode(p.displayMode))pref.displayMode=p.displayMode;
   for(const k of ['todaySec','seasonSec'])if(validTime(p[k]))pref[k]=p[k];
@@ -223,7 +292,7 @@ function frameControl(folder,publish,manual){
   const choice=req.url.slice(token.length+2);
   const fields=choice.split('/');
   const frame=Number(fields[0]);
-  const config={frame,displayMode:pref.displayMode,todaySec:pref.todaySec,seasonSec:pref.seasonSec};
+  const config={frame,intensity:pref.intensity,displayMode:pref.displayMode,todaySec:pref.todaySec,seasonSec:pref.seasonSec};
   for(const key of Object.keys(resetDefaults))config[key]=pref[key];
   const done=code=>{res.writeHead(code,{'Connection':'close','Cache-Control':'no-store'});res.end()};
   if(!pref.control||req.headers.host!=='127.0.0.1:'+pref.control.port||
@@ -232,14 +301,18 @@ function frameControl(folder,publish,manual){
   const action=reset||choice==='check'||/^fault\/\d+\.\d+\.\d+$/.test(choice);
   if(!action&&(!validFrame(frame)||String(frame)!==fields[0]))return done(403);
   if(!action&&fields.length!==1){
-   if(![4,7].includes(fields.length)||!validMode(fields[1]))return done(403);
+   if(![4,7,8].includes(fields.length)||!validMode(fields[1]))return done(403);
    config.displayMode=fields[1];
    for(const [i,k] of [[2,'todaySec'],[3,'seasonSec']]){
     const n=Number(fields[i]);
     if(!validTime(n)||String(n)!==fields[i])return done(403);
     config[k]=n
    }
-   if(fields.length===7){
+   if(fields.length===8){
+    if(!/^[0-3]$/.test(fields[7]))return done(403);
+    config.intensity=Number(fields[7])
+   }
+   if(fields.length>=7){
     const minute=Number(fields[6]);
     if(!/^[01]$/.test(fields[4])||!/^[01]$/.test(fields[5])||
        !Number.isInteger(minute)||minute<0||minute>=1440||String(minute)!==fields[6])return done(403);
@@ -283,22 +356,26 @@ async function main(){
  let status='starting',next=0,busy=false;
  const {pref}=frameControl(root,publish,manual);
  let s=restore(old,sid,Date.now(),pref);
+ const lane=laneScheduler(old?.session===sid?old.lanePlan:null,Date.now()/1000,pref.intensity);
+ const serialize=value=>JSON.stringify({...value,lanePlan:lane.plan});
  if(managed){
   process.once('disconnect',()=>process.exit(0));
   if(Number(process.env.LANE_CYCLE)>0)pref.cycleStart=Number(process.env.LANE_CYCLE)
  }
  function publish(){
   try{
-   const data={...publicView(s,status),...pref};
+   const data={...publicView(s,status),...pref,lane:lane.snapshot(Date.now()/1000)};
    if(process.send)process.send({type:'snapshot',data});
    else writeAtomic(display,'window.LANE_STATE='+JSON.stringify(data)+';')
   }catch{}
  }
- function save(){try{writeAtomic(sessionFile,JSON.stringify(s))}catch{status='storage'}publish()}
+ function save(advanced=false){
+  if(!advanced)lane.step(Date.now()/1000,pref.intensity,s.event,s.s);
+  try{writeAtomic(sessionFile,serialize(s))}catch{status='storage'}publish()}
  function manual(expected){
   if(expected!==s.since)return false;
   const fresh=clearToday(s,Math.max(Date.now(),s.since+1),status!=='ok');
-  writeAtomic(sessionFile,JSON.stringify(fresh));
+  writeAtomic(sessionFile,serialize(fresh));
   s=fresh;next=0;publish();return true
  }
  const source=process.env.RIOT_API_KEY?web:local;
@@ -332,11 +409,12 @@ async function main(){
    s=clearToday(s,now,status!=='ok'||now-(s.updated||0)>30000);
    next=0;save()
   }
+  if(lane.step(now/1000,pref.intensity,s.event,s.s))save(true);
   if(now>=next)void refresh()
  }
- if(old?.session!==sid||old?.since!==s.since)save();else publish();
+ save();
  tick();setInterval(tick,1000);setInterval(publish,5000)
 }
 if(require.main===module)main().catch(()=>process.exit(2));
-module.exports={clientDirs,findClient,failure,main,local,web,normalize,begin,day,delta,update,publicView,frameControl,restore,clearToday,resetDue,resetDefaults};
+module.exports={intervals,laneScheduler,lanePools,clientDirs,findClient,failure,main,local,web,normalize,begin,day,delta,update,publicView,frameControl,restore,clearToday,resetDue,resetDefaults};
 
