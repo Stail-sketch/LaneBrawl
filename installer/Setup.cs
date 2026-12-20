@@ -16,7 +16,7 @@ using System.Threading;
 [assembly: AssemblyVersion("1.0.4.0")]
 [assembly: AssemblyFileVersion("1.0.4.0")]
 
-class Setup : Form {
+partial class Setup : Form {
  const string reg=@"Software\Microsoft\Windows\CurrentVersion\Uninstall\LaneBrawl";
  static readonly string local=Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
  static readonly string dest=Path.Combine(local,"Programs","Lane Brawl");
@@ -26,8 +26,8 @@ class Setup : Form {
  static void RequireClosed(){if(Running())throw new Exception("OBS Studio を終了してから、もう一度お試しください。");}
  static void Notify(string s){MessageBox.Show(s,"Lane Brawl",MessageBoxButtons.OK,MessageBoxIcon.Information);}
  static void Error(string s){MessageBox.Show(s,"Lane Brawl",MessageBoxButtons.OK,MessageBoxIcon.Warning);}
- static T Call<T>(string args){
-  var psi=new ProcessStartInfo(Path.Combine(stage,@"app\runtime\node.exe"),"register.cjs "+args);
+ static T Call<T>(string args,string entry="register.cjs"){
+  var psi=new ProcessStartInfo(Path.Combine(stage,@"app\runtime\node.exe"),entry+" "+args);
   psi.UseShellExecute=false;psi.CreateNoWindow=true;psi.WorkingDirectory=stage;
   psi.RedirectStandardOutput=true;psi.RedirectStandardError=true;psi.StandardOutputEncoding=Encoding.UTF8;psi.StandardErrorEncoding=Encoding.UTF8;
   psi.EnvironmentVariables.Remove("NODE_OPTIONS");psi.EnvironmentVariables.Remove("NODE_PATH");
@@ -108,11 +108,22 @@ class Setup : Form {
     Registry.CurrentUser.DeleteSubKeyTree(reg,false);
     Notify("Lane Brawl を削除しました。");
 #elif QA
+#if UNIVERSAL
+    if(args.Length>0&&args[0]=="/sl")return TestStreamlabs(args);
+#endif
     Expand();var plan=Call<Survey>("survey");var result=Install(plan,plan.selected);
     File.WriteAllText(Path.Combine(Environment.GetEnvironmentVariable("LOCALAPPDATA"),"qa.json"),serializer.Serialize(result));
     if(args.Length>0)Call<object>("remove");
 #else
+#if UNIVERSAL
+    Expand();
+    using(var choose=new TargetPicker()){
+     if(choose.ShowDialog()!=DialogResult.OK||!choose.IncludeOBS)return 0;
+    }
+    Application.Run(new Setup{expanded=true});
+#else
     Application.Run(new Setup());
+#endif
 #endif
    }
    return 0;

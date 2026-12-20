@@ -1,10 +1,17 @@
 # Lane Brawl
 
-Windows 版 OBS Studio 用のソロ・デュオ戦績オーバーレイです。LoL を同じ PC で起動してログインすると、現在ランク・LP・勝敗を表示します。通常は API キーの入力は不要です。
+Windows 版 OBS Studio と Streamlabs Desktop 用のソロ・デュオ戦績オーバーレイです。LoL を同じ PC で起動してログインすると、現在ランク・LP・勝敗を表示します。通常は API キーの入力は不要です。
 
 ![Lane Brawl の表示例](installer/board.png)
 
-**[Windows 版 Browser Setup v1.0.4 をダウンロード](https://github.com/Stail-sketch/LaneBrawl/releases/download/v1.0.4/LaneBrawl-BrowserSetup-v1.0.4.exe)**
+| 配信ソフト | Windows 10 / 11 x64 用インストーラー |
+| --- | --- |
+| Streamlabs Desktop または両方 | [共通セットアップ v1.0.4（Streamlabs 対応は試用版）](https://github.com/Stail-sketch/LaneBrawl/releases/download/v1.0.4/LaneBrawl-Setup-OBS-Streamlabs-v1.0.4.exe) |
+| OBS Studio のみ | [OBS 専用セットアップ v1.0.4](https://github.com/Stail-sketch/LaneBrawl/releases/download/v1.0.4/LaneBrawl-BrowserSetup-v1.0.4.exe) |
+
+**Streamlabs Desktop** を一度起動してシーンを作成し、終了してから共通セットアップで追加先を選んでください。設定は Windows の通知領域から開けます。[Streamlabs 版の導入方法と手動追加の手順](installer/Streamlabs.md)
+
+OBS 版だけを使っている方は再インストール不要です。Streamlabs 版を追加する場合は、共通セットアップで「Streamlabs Desktop」だけを選んでください。インストーラーに Windows のコード署名はありません。
 
 ## v1.0.4　ミニオンの演出量と Win / Lose 表示
 
@@ -53,7 +60,7 @@ OBS を正常に終了したときに、更新に失敗したと誤判定して�
 - ドックに接続状況の番号と対処方法が表示されます。解決しない場合は番号をお知らせください。lockfile や live-state.js の内容は送らないでください。
 - 旧版にセットアップを上書きする場合、起動中の旧集計プログラムは次の OBS 起動時に切り替わります。署名付き自動更新では起動中に切り替わります。
 
-## 初回セットアップ
+## OBS Studio の初回セットアップ
 
 Windows 10 / 11 x64 の標準インストール版 OBS Studio 向けです。ポータブル版は対象外です。
 

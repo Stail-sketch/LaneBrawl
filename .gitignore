@@ -29,4 +29,11 @@
 !installer/register.cjs
 !installer/Session.cs
 !installer/live.html
+!installer/StreamApp.cs
+!installer/TargetPicker.cs
+!installer/sl-scenes.cjs
+!installer/sl-install.cjs
+!installer/sl-host.cjs
+!installer/sl.test.cjs
+!installer/Streamlabs.md
 

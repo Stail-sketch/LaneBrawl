@@ -2,7 +2,8 @@ param(
  [Parameter(Mandatory=$true)][string]$WindowsZip,
  [Parameter(Mandatory=$true)][string]$OutDir,
  [string]$NodeZip,
- [switch]$TestBuild
+ [switch]$TestBuild,
+ [switch]$Universal
 )
 $ErrorActionPreference='Stop'
 $windows=(Resolve-Path -LiteralPath $WindowsZip).Path
@@ -44,8 +45,22 @@ $name='LaneBrawl-BrowserSetup-v1.0.4.exe'
 if($TestBuild){$flags=@('/target:exe','/define:QA');$name='QA.exe'}
 & $csc @argsBase @flags ('/out:'+(Join-Path $stage 'Session.exe')) (Join-Path $PSScriptRoot 'Session.cs')
 if($LASTEXITCODE -ne 0){throw 'Session compile error'}
+$sources=@($src)
+if($Universal){
+ foreach($n in 'sl-scenes.cjs','sl-host.cjs','sl-install.cjs'){
+  Copy-Item -LiteralPath (Join-Path $PSScriptRoot $n) -Destination $stage
+ }
+ $tray=Join-Path $PSScriptRoot 'StreamApp.cs'
+ & $csc @argsBase '/target:winexe' '/define:SLTRAY' ('/out:'+(Join-Path $stage 'StreamlabsTray.exe')) $tray
+ if($LASTEXITCODE -ne 0){throw 'Streamlabs tray compile error'}
+ & $csc @argsBase '/target:winexe' '/define:SLREMOVE' ('/out:'+(Join-Path $stage 'RemoveStreamlabs.exe')) $tray
+ if($LASTEXITCODE -ne 0){throw 'Streamlabs removal compile error'}
+ $sources+=@($tray,(Join-Path $PSScriptRoot 'TargetPicker.cs'))
+ $flags+='/define:UNIVERSAL'
+ if(!$TestBuild){$name='LaneBrawl-Setup-OBS-Streamlabs-v1.0.4.exe'}
+}
 [IO.Compression.ZipFile]::CreateFromDirectory($stage,$payload)
-& $csc @argsBase @flags ('/out:'+(Join-Path $out $name)) ('/resource:'+$payload+',setup.zip') ('/resource:'+(Join-Path $PSScriptRoot 'board.png')+',board.png') $src
+& $csc @argsBase @flags ('/out:'+(Join-Path $out $name)) ('/resource:'+$payload+',setup.zip') ('/resource:'+(Join-Path $PSScriptRoot 'board.png')+',board.png') @sources
 if($LASTEXITCODE -ne 0){throw 'Setup compile error'}
 Write-Output $base
 Get-FileHash -LiteralPath (Join-Path $out $name) | Format-List Hash,Path

@@ -192,7 +192,7 @@ function commit(changes){
  try{
   for(const {file,raw,data,source,obsFile} of changes){
    noLink(file);
-   if(obsFile&&read(file)!==raw)fail('OBS の設定が変更されました。OBS を終了して、もう一度お試しください。');
+   if(obsFile&&read(file)!==raw)fail('設定が変更されました。配信ソフトを終了して、もう一度お試しください。');
    const exists=fs.existsSync(file);
    if(obsFile&&raw===data)continue;
    const bak=path.join(backup,obsFile?path.basename(file):'app-'+log.length);
@@ -310,4 +310,4 @@ if(require.main===module)try{
  const result=cmd==='survey'?survey():cmd==='install'||cmd==='live'?install(decode(3),cmd==='live',decode(4)):cmd==='finish'?finish():cmd==='remove'?remove():fail('不明な操作です。');
  process.stdout.write(JSON.stringify(result))
 }catch(e){console.error(e.message);process.exitCode=1}
-module.exports={survey,install,remove,dockRow,config,model};
+module.exports={survey,install,remove,dockRow,config,model,commit,json,noLink};
