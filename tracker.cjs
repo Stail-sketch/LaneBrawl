@@ -269,16 +269,18 @@ function laneScheduler(previous,now,level,rng=Math.random){
  }
  return {plan,step,snapshot:at=>({seed:plan.seed,clip:plan.clip&&at<plan.clip.start+plan.clip.dur?plan.clip:null})}
 }
-const frameCount=require('./frames.js').titles.length;
+const {titles,colors}=require('./frames.js');
+const frameCount=titles.length;
 const validFrame=n=>Number.isInteger(n)&&n>=0&&n<frameCount;
 const validTime=n=>Number.isInteger(n)&&n>=5&&n<=600;
 const validMode=m=>['auto','today','season'].includes(m);
 function frameControl(folder,publish,manual){
  const file=path.join(folder,'frame.json');
- const pref={frame:0,displayMode:'auto',todaySec:60,seasonSec:30,intensity:1,...resetDefaults,cycleStart:Date.now(),control:null};
+ const pref={frame:0,displayMode:'auto',todaySec:60,seasonSec:30,intensity:1,colors:colors.initial,...resetDefaults,cycleStart:Date.now(),control:null};
  try{
   const p=JSON.parse(fs.readFileSync(file,'utf8'));
   if(validIntensity(p.intensity))pref.intensity=p.intensity;
+  if(colors.valid(p.colors))pref.colors=p.colors;
   if(validFrame(p.frame))pref.frame=p.frame;
   if(validMode(p.displayMode))pref.displayMode=p.displayMode;
   for(const k of ['todaySec','seasonSec'])if(validTime(p[k]))pref[k]=p[k];
@@ -292,7 +294,7 @@ function frameControl(folder,publish,manual){
   const choice=req.url.slice(token.length+2);
   const fields=choice.split('/');
   const frame=Number(fields[0]);
-  const config={frame,intensity:pref.intensity,displayMode:pref.displayMode,todaySec:pref.todaySec,seasonSec:pref.seasonSec};
+  const config={frame,colors:pref.colors,intensity:pref.intensity,displayMode:pref.displayMode,todaySec:pref.todaySec,seasonSec:pref.seasonSec};
   for(const key of Object.keys(resetDefaults))config[key]=pref[key];
   const done=code=>{res.writeHead(code,{'Connection':'close','Cache-Control':'no-store'});res.end()};
   if(!pref.control||req.headers.host!=='127.0.0.1:'+pref.control.port||
@@ -301,14 +303,18 @@ function frameControl(folder,publish,manual){
   const action=reset||choice==='check'||/^fault\/\d+\.\d+\.\d+$/.test(choice);
   if(!action&&(!validFrame(frame)||String(frame)!==fields[0]))return done(403);
   if(!action&&fields.length!==1){
-   if(![4,7,8].includes(fields.length)||!validMode(fields[1]))return done(403);
+   if(![4,7,8,9].includes(fields.length)||!validMode(fields[1]))return done(403);
    config.displayMode=fields[1];
    for(const [i,k] of [[2,'todaySec'],[3,'seasonSec']]){
     const n=Number(fields[i]);
     if(!validTime(n)||String(n)!==fields[i])return done(403);
     config[k]=n
    }
-   if(fields.length===8){
+   if(fields.length===9){
+    if(!colors.valid(fields[8]))return done(403);
+    config.colors=fields[8]
+   }
+   if(fields.length>=8){
     if(!/^[0-3]$/.test(fields[7]))return done(403);
     config.intensity=Number(fields[7])
    }

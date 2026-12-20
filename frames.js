@@ -285,6 +285,33 @@ function draw(canvas,rank,idx){
  }
  b.restore()
 }
-return {titles,palette,draw};
+// Shared by the dock, renderer and local settings server. Each entry holds
+// two RGB colors followed by five switches. The last five slots are favorites.
+const colors=(()=>{
+const pairs=[
+ ['クラシック','#228cff','#f43f57'],['ロイヤル','#9558ff','#ffb629'],
+ ['キャンディ','#39e6b1','#ff74b1'],['モノクロ','#edf4ff','#282938'],
+ ['サイバー','#00dcff','#fc18d3'],['抹茶','#90c556','#ac683c'],
+ ['桜','#ff9fb9','#ac91fc'],['深海','#2149a7','#66e6ff'],
+ ['ハロウィン','#ff7118','#8c43ec'],['天使と悪魔','#fff9de','#c31439']
+];
+
+const flags=['grad','rainbow','aura','magic','result'];
+const defaults={a:pairs[0][1],b:pairs[0][2],grad:false,rainbow:false,aura:false,magic:true,result:true};
+const pack=p=>p?p.a.slice(1)+p.b.slice(1)+flags.map(k=>+p[k]).join(''):'-';
+const encode=list=>list.map(pack).join(',');
+const initial=encode([defaults,null,null,null,null,null]);
+const valid=s=>typeof s==='string'&&/^[0-9a-f]{12}[01]{5}(?:,(?:[0-9a-f]{12}[01]{5}|-)){5}$/.test(s);
+function decode(s){
+ return (valid(s)?s:initial).split(',').map(x=>{
+  if(x==='-')return null;
+  const p={a:'#'+x.slice(0,6),b:'#'+x.slice(6,12)};
+  flags.forEach((k,i)=>p[k]=x[12+i]==='1');
+  return p
+ })
+}
+return {pairs,flags,defaults,encode,initial,valid,decode}
+})();
+return {titles,palette,draw,colors};
 })();
 if(typeof module!=='undefined'&&module.exports)module.exports=LaneFrames;

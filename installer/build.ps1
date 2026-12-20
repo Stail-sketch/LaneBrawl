@@ -41,7 +41,7 @@ $src=Join-Path $PSScriptRoot 'Setup.cs'
 if($LASTEXITCODE -ne 0){throw 'Uninstall compile error'}
 $payload=Join-Path $base 'setup.zip'
 $flags=@('/target:winexe')
-$name='LaneBrawl-BrowserSetup-v1.0.4.exe'
+$name='LaneBrawl-BrowserSetup-v1.0.5.exe'
 if($TestBuild){$flags=@('/target:exe','/define:QA');$name='QA.exe'}
 & $csc @argsBase @flags ('/out:'+(Join-Path $stage 'Session.exe')) (Join-Path $PSScriptRoot 'Session.cs')
 if($LASTEXITCODE -ne 0){throw 'Session compile error'}
@@ -57,7 +57,7 @@ if($Universal){
  if($LASTEXITCODE -ne 0){throw 'Streamlabs removal compile error'}
  $sources+=@($tray,(Join-Path $PSScriptRoot 'TargetPicker.cs'))
  $flags+='/define:UNIVERSAL'
- if(!$TestBuild){$name='LaneBrawl-Setup-OBS-Streamlabs-v1.0.4.exe'}
+ if(!$TestBuild){$name='LaneBrawl-Setup-OBS-Streamlabs-v1.0.5.exe'}
 }
 [IO.Compression.ZipFile]::CreateFromDirectory($stage,$payload)
 & $csc @argsBase @flags ('/out:'+(Join-Path $out $name)) ('/resource:'+$payload+',setup.zip') ('/resource:'+(Join-Path $PSScriptRoot 'board.png')+',board.png') @sources

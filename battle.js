@@ -69,7 +69,8 @@ function lanePage(s,now=Date.now()){
 function battle(canvas){
 let scene;
 
-const ink='#0a1425',gold='#ffc65f',cream='#fff2ad',white='#fffbed',blue=['#18429c','#228cff','#85f1ff'],red=['#a12047','#f43f57','#ffac95'],yellow=['#ac571c','#f9aa26','#fff49e'];
+const ink='#0a1425',gold='#ffc65f',cream='#fff2ad',white='#fffbed';
+let blue=['#18429c','#228cff','#85f1ff'],red=['#a12047','#f43f57','#ffac95'],yellow=['#ac571c','#f9aa26','#fff49e'];
 const {sin,cos,abs,min,max,floor,PI}=Math,clamp=(n,a=0,b=1)=>min(b,max(a,n)),ease=x=>clamp(x)**2*(3-2*clamp(x)),arc=x=>sin(PI*clamp(x)),env=(x,len=.5)=>ease(x/len);
 let state={w:0,l:0,s:0,rank:null,lp:null,net:0},t=0,age=6,mode='ready',delta=0,front=0,last=0,elapsed=0;
 const sign=n=>(n>0?'+':'')+n;
@@ -168,6 +169,69 @@ const buckler=[
 '   #####   '];
 const basePal={'#':'#0c1026','.':'#191431',d:'#262441',s:'#494a68',i:'#8392a7',t:'#bbd8db',w:'#fff7d4',y:'#ffcf66',g:'#b76b30',E:'#fffeed',e:'#ffab42'};
 const pal=new Map([[blue,{...basePal,m:'#079ae6',h:'#34dcff',t:'#a1f6ff',s:'#145796',d:'#122953'}],[red,{...basePal,m:'#ed354b',h:'#ff736a',t:'#ffc0a0',s:'#921a45',d:'#4e1633'}],[yellow,{...basePal,m:'#ec8d2e',h:'#ffde68',s:'#834022',d:'#402236',t:'#68ffda'}]]);
+function rgb(h){return [1,3,5].map(i=>parseInt(h.slice(i,i+2),16))}
+function hex(x){return '#'+x.map(v=>Math.round(v).toString(16).padStart(2,'0')).join('')}
+function blend(a,b,v){const y=rgb(b);return hex(rgb(a).map((x,i)=>x+(y[i]-x)*v))}
+function spin(h,degrees){
+ const [r,g,b]=rgb(h),M=Math.max(r,g,b),m=Math.min(r,g,b),c=M-m;
+ if(!c)return h;
+ const H=(((M===r?(g-b)/c:M===g?2+(b-r)/c:4+(r-g)/c)+degrees/60)%6+6)%6;
+ const x=c*(1-Math.abs(H%2-1));
+ return hex([[c,x,0],[x,c,0],[0,c,x],[0,x,c],[x,0,c],[c,0,x]][Math.floor(H)].map(z=>z+m))
+}
+function hue(theme,time){
+ if(!theme.rainbow)return theme;
+ return {...theme,a:spin('#20baff',(time%15)*24),b:spin('#20baff',(time%15)*24+180)}
+}
+const original=[blue,red];
+let theme,settingsKey,paletteKey;
+const variants=new Map();
+function updateColors(){
+ const key=latest.colors;
+ if(!theme||settingsKey!==key){
+  settingsKey=key;
+  theme=LaneFrames.colors.decode(key)[0]
+ }
+ const {a,b}=hue(theme,t);
+ const id=a+b+Number(theme.grad);
+ if(id===paletteKey)return;
+ paletteKey=id;
+ // Keep the original pixel art for the classic palette. Bound dynamic colors
+ // so a long rainbow stream never accumulates unbounded sprite palettes.
+ if(palette.size>2048)palette.clear();
+ for(const p of pal.keys())if(p.side!=null)pal.delete(p);
+ variants.clear();
+ blue=a===original[0][1]?original[0]:dye(a,0);
+ red=b===original[1][1]?original[1]:dye(b,1)
+}
+function dye(hex,side){
+ const s=blend(hex,'#140e35',.48),h=blend(hex,'#fff9ec',.35),rim=blend(hex,'#edffff',.65);
+ const p=[s,hex,rim];p.side=side;
+ pal.set(p,{...basePal,m:hex,h,t:rim,s,d:blend(hex,'#100f28',.74)});
+ return p
+}
+function cloth(team,v){
+ if(!theme.grad)return team;
+ const side=team===red?1:0,key=side+":"+v;
+ if(variants.has(key))return variants.get(key);
+ const end=spin(team[1],side?39:-39);
+ const p=dye(blend(team[1],blend(end,'#f6faff',.43),v),side);
+ variants.set(key,p);return p
+}
+function effect(p){return !theme.magic&&p.side!=null?original[p.side]:p}
+function shine(f,y){
+ if(!theme.aura||state.s*f.dir<2)return;
+ const power=min(1,(abs(state.s)-1)/6),X=f.x,H=y-174-f.h,
+ radius=21+11*power+2*sin(t*4+f.phase);
+ const halo=g.createRadialGradient(X,H,0,X,H,radius);
+ halo.addColorStop(0,f.p[1]+'e5');halo.addColorStop(.52,f.p[1]+'88');halo.addColorStop(1,f.p[1]+'00');
+ g.save();g.globalAlpha=.32+.65*power;g.fillStyle=halo;
+ g.fillRect(X-radius,H-radius,radius*2,radius*2);g.restore();
+ for(let j=0;j<1+floor(power*3);j++){
+  const q=(t*.68+j*.34+f.phase)%1;
+  star(X+sin(f.phase*7+j*5+q*2)*21,y-f.h-12-46*q,arc(q)*(2+2.8*power),j%2?f.p[2]:f.p[1])
+ }
+}
 function sprite(rows,x,y,p,blink=false){
  const l=pal.get(p);
  for(let j=0;j<rows.length;j++){
@@ -405,6 +469,7 @@ function dust(x,y,d,f){
  for(let i=0;i<5;i++){let q=f*.8+i*.045;rect(x-d*q*(12+i*3),y-arc(q)*(4+i*2),max(1,4-4*q),max(1,3-3*q),i%2?'#c2a477':'#f7d99a')}
 }
 function slash(x,y,dir,u,p,rad=37){
+ p=effect(p);
  if(u<0||u>1)return;
  c.save();c.translate(x,y);c.scale(dir,1);
  const pos=-2.25+ease(u)*3.28,tail=pos-(.23+1.95*arc(u));
@@ -438,6 +503,7 @@ function boom(x,y,u,p,k=1){
  c.restore()
 }
 function bolt(x,y,end,d,f,p,high){
+ p=effect(p);
  if(f<0||f>1.7)return;
  if(f<1){
   let tx,ty;
@@ -1266,7 +1332,7 @@ function act(){
   const home=mid-dir*(26+(dir*(mid-320)+222)*i/(n-1));
   const pace=(.42+.39*hash(id+9)),clock=t*pace+phase,cycle=floor(clock),v=clock-cycle;
   const sp=hash(cycle*31+id*83),stride=sin(t*(3+hash(id+7)*3)+phase);
-  const f={i,id,home,team,p:team,dir,face:dir,x:home+dir*(3*stride+sin(t*1.83+phase)*4),
+  const f={i,id,home,team,p:cloth(team,i/(n-1)),dir,face:dir,x:home+dir*(3*stride+sin(t*1.83+phase)*4),
    h:1.7*abs(stride),dy:0,angle:.055*stride,z:i===0?1.62:1.32,role:i===n-1?'mage':i===n-2?'flag':i%2?'hammer':'sword',
    sw:.16*stride,guard:0,flash:0,sleep:false,glow:false,trait,phase,layer:-i};
   const motion=W(.02,.36,.5,.96,v),step=J(.11,.76,v);
@@ -1310,7 +1376,7 @@ function act(){
   f.angle+=.29*J(when-.06,when+.10);
   if(q>-.85&&q<1.1)after.push(()=>slash(f.x,Y(f)-20,f.face,(q+.85)/1.95,f.p,38*size));
  };
- const bang=(x,q,team=yellow,z=.76,y=edge(x)-20)=>{if(q>=0&&q<1)after.push(()=>boom(x,y,q,team,z))};
+ const bang=(x,q,team=yellow,z=.76,y=edge(x)-20)=>{if(q>=0&&q<1)after.push(()=>boom(x,y,q,effect(team),z))};
  const hurt=(f,when,dir,travel,height,span=.32)=>{
   const q=(u-when)/span;
   if(q<0)return;
@@ -1442,7 +1508,7 @@ function act(){
       const v=(elapsed-.163*j)/.26,target=320+dir*(37+j*47);
       if(v>=0&&v<1){
        const x=mix(X+25*dir,target,v),y=mix(edge(X)-29,edge(target)-16,v)-(55+j*3)*arc(v);
-       after.push(()=>{for(let a=6;a>0;a--)diamond(x-dir*a*5,y+(v-.5)*a*(-4),8-a,a<3?gold:team[1]);oval(x,y,9,9,ink);oval(x,y,6,6,team[1]);star(x-2,y-2,5,white)})
+       after.push(()=>{for(let a=6;a>0;a--)diamond(x-dir*a*5,y+(v-.5)*a*(-4),8-a,a<3?gold:effect(team)[1]);oval(x,y,9,9,ink);oval(x,y,6,6,effect(team)[1]);star(x-2,y-2,5,white)})
       }
       bang(target,(v-1)*2.2,team,.97);
       for(const f of cast)if(abs(f.home-target)<34){f.h+=27*arc((v-1)*2.3);f.angle-=.71*arc((v-1)*2.3)}
@@ -1602,7 +1668,7 @@ function act(){
     f.role='mage';g1.face=d;
     f.sw=.88*J(.05,.34);
     const q=(u-.18)/.18;
-    if(q>0&&q<1)after.push(()=>{let x=mix(f.x,g1.x,q),y=edge(x)-21-18*arc(q);for(let i=5;i>=0;i--)diamond(x-i*d*5,y,8-i,p[1]);star(x,y,9,cream)});
+    if(q>0&&q<1)after.push(()=>{let x=mix(f.x,g1.x,q),y=edge(x)-21-18*arc(q);for(let i=5;i>=0;i--)diamond(x-i*d*5,y,8-i,effect(p)[1]);star(x,y,9,cream)});
     bang(g1.x,(u-.36)*6,p,.8);
     g1.h+=25*J(.36,.53);if(u>.4){g1.face=-d;if(u<.61)sym(g1,'!','#ff7361')}
     if(u>.48){g1.x-=d*23*W(.48,.64,.78,.9);strike(g1,.65);strike(f,.77);bang(X+20*d,(u-.65)*6);bang(X+25*d,(u-.77)*7,p,.62);f.h+=24*J(.65,.83)}
@@ -1648,7 +1714,7 @@ function act(){
    if(v>.48)continue;
    const q=v/.48,x=mix(mage.x+mage.dir*12,C+mage.dir*15,q);
    const y=edge(x)-23-46*arc(q);
-   before.push(()=>{for(let j=4;j>0;j--)diamond(x-j*4*mage.dir,y+j*(1-2*q)*3,5-j*.65,mage.p[1]);star(x,y,6,cream)});
+   before.push(()=>{for(let j=4;j>0;j--)diamond(x-j*4*mage.dir,y+j*(1-2*q)*3,5-j*.65,effect(mage.p)[1]);star(x,y,6,cream)});
    if(q>.82)bang(x,(q-.82)*5.55,mage.p,.43)
   }
  }
@@ -1702,7 +1768,7 @@ function act(){
  for(const f of cast){
   const y=edge(f.x)+f.dy+8*(f.sit||0);
   if(f.x<-48||f.x>688)continue;
-  if(f.white)localAt(f.x-9,y-15,-.19+.39*sin(t*5+f.phase),1.78,()=>flag(f.p,true));
+  shine(f,y);if(f.white)localAt(f.x-9,y-15,-.19+.39*sin(t*5+f.phase),1.78,()=>flag(f.p,true));
   if(f.sit>.1){f.angle-=f.sit*.19;f.h+=f.sit*4;if(f.sit>.65&&f.i%3===1&&k!=='white')icon(f.x-9,y-44,'z','#99ddff')}
   unit(f.x,y,f.face,f.z,f.p,f.role,f.sw,f.angle,f.h,f.sleep,f.glow,f.guard,f.flash);
   if(f.king)royal(f.x,Y(f)-39);
@@ -1730,8 +1796,14 @@ function direct(now){
 }
 
 function drawFrame(){
+ updateColors();
  m=[1,0,0,1,0,-154];px.fill(0);g.setTransform(2,0,0,2,0,0);g.clearRect(0,0,640,304);g.imageSmoothingEnabled=true;
- g.save();g.translate(0,95);banner(0,0);g.restore();act();if(scene.shared)trio();else if(scene.result)helper();
+ g.save();g.translate(0,95);banner(0,0);g.restore();act();
+ if(scene.shared||scene.result){
+  const left=blue,right=red;
+  if(!theme.result)[blue,red]=original;
+  try{if(scene.shared)trio();else helper()}finally{blue=left;red=right}
+ }
  layer.putImageData(image,0,0);g.imageSmoothingEnabled=false;g.drawImage(brush,0,0)
 }
 

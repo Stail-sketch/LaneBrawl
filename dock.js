@@ -18,13 +18,99 @@ function makeDock(view){
   offline:'NET-01　戦績を取得できません。自動で再接続します。'
  };
  const titles={today:'今日の成績',season:'シーズン成績'};
- const prefs=s=>({frame:s.frame??0,displayMode:s.displayMode||'auto',todaySec:s.todaySec||60,seasonSec:s.seasonSec||30,
+ const colors=LaneFrames.colors;
+ const prefs=s=>({frame:s.frame??0,colors:colors.valid(s.colors)?s.colors:colors.initial,displayMode:s.displayMode||'auto',todaySec:s.todaySec||60,seasonSec:s.seasonSec||30,
   resetOnStart:s.resetOnStart??true,resetDaily:s.resetDaily??true,resetMinute:s.resetMinute??0,intensity:s.intensity??1});
- const path=p=>[p.frame,p.displayMode,p.todaySec,p.seasonSec,+p.resetOnStart,+p.resetDaily,p.resetMinute,p.intensity].join('/');
+ const path=p=>[p.frame,p.displayMode,p.todaySec,p.seasonSec,+p.resetOnStart,+p.resetDaily,p.resetMinute,p.intensity,...(colors.valid(current?.colors)?[p.colors]:[])].join('/');
  const pages=Object.keys(titles);
  let current=null,draft=prefs({}),anchor=0,dirty=false,writing=false,debounce,notice='',revision=0,confirmed='',deadline=0;
  const picker=id('frame'),intensity=id('intensity');
  intensity.onchange=()=>change('intensity',Number(intensity.value));
+ const colorBox=id('colorBox');
+ let slotMode='',renderedColors='';
+ const selected=()=>colors.decode(draft.colors);
+ function editColor(update,delay=0){
+  const list=selected();
+  Object.assign(list[0],update);
+  change('colors',colors.encode(list),delay)
+ }
+ function swatches(el,p){
+  el.style.setProperty('--left',p.a);el.style.setProperty('--right',p.b)
+ }
+ function colorButton(parent,title,click){
+  const b=document.createElement('button');
+  b.type='button';b.textContent=title;b.onclick=click;
+  id(parent).append(b);return b
+ }
+ const presets=colors.pairs.map(([name,a,b])=>{
+  const button=colorButton('colorPresets',name,()=>editColor({a,b,rainbow:false}));
+  const pair=document.createElement('span');pair.className='swatches';
+  swatches(pair,{a,b});button.prepend(pair);return button
+ });
+ const flagNames={grad:'グラデーション',rainbow:'レインボー',aura:'連勝・連敗オーラ',magic:'攻撃・魔法も同じ色',result:'戦績更新も同じ色'};
+ const switches=colors.flags.map(k=>{
+  const button=colorButton('colorFlags',flagNames[k],()=>editColor({[k]:!selected()[0][k]}));
+  button.setAttribute('role','switch');
+  const track=document.createElement('span');track.className='track';button.append(track);
+  return button
+ });
+ for(const k of ['a','b']){
+  const picker=id('color-'+k),input=id('hex-'+k);
+  const pick=(v,delay)=>editColor({[k]:v,rainbow:false},delay);
+  picker.oninput=()=>pick(picker.value,180);
+  picker.onchange=()=>pick(picker.value,0);
+  input.onfocus=()=>input.select();
+  input.oninput=()=>{
+   const hex=input.value.trim().replace(/^#/,'').toLowerCase();
+   if(/^[0-9a-f]{6}$/.test(hex))pick('#'+hex,250)
+  };
+  input.onblur=()=>{input.value=selected()[0][k].toUpperCase()};
+  input.onkeydown=e=>{if(e.key==='Enter')input.blur()}
+ }
+ id('swapColors').onclick=()=>{const {a,b}=selected()[0];editColor({a:b,b:a,rainbow:false})};
+ id('colorDefault').onclick=()=>editColor(colors.defaults);
+ const slots=Array.from({length:5},(_,i)=>colorButton('colorSlots','＋',()=>{
+  const list=selected(),n=i+1;
+  if(slotMode==='removeColor')list[n]=null;
+  else if(!list[n]||slotMode==='replaceColor')list[n]=list[0];
+  else list[0]=list[n];
+  slotMode='';change('colors',colors.encode(list));renderColors(true)
+ }));
+ for(const k of ['replaceColor','removeColor'])id(k).onclick=()=>{
+  slotMode=slotMode===k?'':k;renderColors(true)
+ };
+ function renderColors(force=false){
+  colorBox.hidden=!colors.valid(current?.colors);
+  if(!force&&renderedColors===draft.colors)return;
+  renderedColors=draft.colors;
+  const [p,...saved]=selected();
+  const match=p.rainbow?-1:colors.pairs.findIndex(([,a,b])=>a===p.a&&b===p.b);
+  swatches(id('colorPair'),p);
+  id('colorTitle').textContent=p.rainbow?'レインボー':match<0?'カスタム':colors.pairs[match][0];
+  for(const k of ['a','b']){
+   const input=id('hex-'+k),picker=id('color-'+k);
+   if(document.activeElement!==input)input.value=p[k].toUpperCase();
+   if(picker.value!==p[k])picker.value=p[k]
+  }
+  presets.forEach((b,i)=>b.setAttribute('aria-pressed',String(i===match)));
+  switches.forEach((b,i)=>b.setAttribute('aria-checked',String(p[colors.flags[i]])));
+  for(const k of ['replaceColor','removeColor'])id(k).setAttribute('aria-pressed',String(slotMode===k));
+  id('colorHint').textContent=slotMode?id(slotMode).textContent+'する枠を選択':'＋ で配色と演出を保存　色を押すと呼び出し';
+  slots.forEach((button,i)=>{
+   const pair=saved[i],action=slotMode?id(slotMode).textContent:pair?'呼び出し':'保存';
+   button.title='お気に入り '+(i+1)+' を'+action;
+   button.setAttribute('aria-label',button.title);button.disabled=!pair&&slotMode==='removeColor';
+   button.textContent=pair?'':'＋';
+   if(pair){
+    const sample=document.createElement('span');sample.className='swatches';
+    swatches(sample,pair);button.append(sample)
+   }
+  })
+ }
+ colorBox.ontoggle=()=>{
+  slotMode='';renderColors(true);
+  if(colorBox.open){id('resetBox').open=false;document.querySelector('main').scrollIntoView({block:'start'})}
+ };
  const phases={idle:'自動更新オン',checking:'更新を確認中…',current:'最新版です',updated:'更新しました',
   applying:'更新を適用中…',offline:'接続できません。後で再確認します',rollback:'前のバージョンに戻しました',
   rejected:'更新を検証できませんでした',incomplete:'配布ファイル待ち',unpublished:'初回リリース待ち',disabled:'自動更新オフ'};
@@ -147,7 +233,7 @@ function makeDock(view){
    id('minus-'+k).disabled=n<=5;
    id('plus-'+k).disabled=n>=600
   }
-  renderReset();clock();help();view.setData(display())
+  renderColors();renderReset();clock();help();view.setData(display())
  }
  function receive(s){
   const changed=current?.control?.token!==s.control?.token;

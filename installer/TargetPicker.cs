@@ -62,7 +62,7 @@ partial class Setup {
    StartPosition=FormStartPosition.CenterScreen;FormBorderStyle=FormBorderStyle.FixedDialog;
    MaximizeBox=false;ClientSize=new Size(544,590);BackColor=ink;ForeColor=Color.White;
    TextBlock(14,40,"LANE  BRAWL",18,mint,true);
-   var ver=TextBlock(20,30,"v1.0.4",10,sub,true);ver.Width=80;ver.Left=439;ver.TextAlign=ContentAlignment.MiddleRight;ver.BringToFront();
+   var ver=TextBlock(20,30,"v1.0.5",10,sub,true);ver.Width=80;ver.Left=439;ver.TextAlign=ContentAlignment.MiddleRight;ver.BringToFront();
    var pic=new PictureBox{Left=102,Top=52,Width=340,Height=160,SizeMode=PictureBoxSizeMode.Zoom};
    using(var f=Assembly.GetExecutingAssembly().GetManifestResourceStream("board.png"))using(var img=Image.FromStream(f))pic.Image=new Bitmap(img);
    Controls.Add(pic);
