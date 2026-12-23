@@ -16,6 +16,7 @@
 !reset.test.cjs
 !lane.test.cjs
 !colors.test.cjs
+!skin.test.cjs
 !loader.js
 !dock.js
 !connect.js

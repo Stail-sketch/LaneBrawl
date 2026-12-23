@@ -274,12 +274,43 @@ const frameCount=titles.length;
 const validFrame=n=>Number.isInteger(n)&&n>=0&&n<frameCount;
 const validTime=n=>Number.isInteger(n)&&n>=5&&n<=600;
 const validMode=m=>['auto','today','season'].includes(m);
+// Optional data lives outside every installation and signed version folder.
+// The UI receives only allowlisted values. No local code, paths or URLs.
+function personalSkin(local=process.env.LOCALAPPDATA){
+ const file=local&&path.join(local,'LaneBrawl','Personal','skin.json');
+ let stamp='',cached=null;
+ return ()=>{
+  if(!file)return null;
+  try{
+   const stat=fs.lstatSync(file);
+   if(!stat.isFile()||stat.size>512*1024)return null;
+   const next=[stat.mtimeMs,stat.ino,stat.size].join('-');
+   if(stamp===next)return cached;
+   stamp=next;cached=null;
+   const raw=fs.readFileSync(file,'utf8');
+   const {format,name,family,palette,units,positions,background,font}=JSON.parse(raw);
+   const colorsOK=(a,n)=>Array.isArray(a)&&a.length===n&&a.every(x=>typeof x==='string'&&/^#[\da-f]{6}$/i.test(x));
+   const text=s=>typeof s==='string'&&/^[\p{L}\p{N} ._-]{1,42}$/u.test(s);
+   if(format!==1||!text(name)||!text(family)||!colorsOK(palette,13)||!colorsOK(units,7)||
+      !Array.isArray(positions)||positions.length!==26||!positions.every(n=>Number.isInteger(n)&&n>0&&n<=640))return null;
+   if(typeof background!=='string'||typeof font!=='string')return null;
+   const b=Buffer.from(background,'base64'),f=Buffer.from(font,'base64');
+   if(b.toString('base64')!==background||b.toString('ascii',0,4)!=='RIFF'||b.readUInt32LE(4)!==b.length-8||
+      b.toString('ascii',8,16)!=='WEBPVP8X'||(b[20]&2)||b.readUIntLE(24,3)!==1279||b.readUIntLE(27,3)!==607)return null;
+   // Only the supported, unmodified fallback typeface may be loaded.
+   if(f.length&&(f.toString('base64')!==font||crypto.createHash('sha256').update(f).digest('hex')!=='d64afc0547059dd2e4a78da48bda0aba0a9901be58c7f8c201a8b2b6b4492cc8'))return null;
+   cached={id:hash(raw),format,name,family,palette,units,positions,background,font};
+   return cached
+  }catch{cached=null;stamp='';return null}
+ }
+}
 function frameControl(folder,publish,manual){
  const file=path.join(folder,'frame.json');
- const pref={frame:0,displayMode:'auto',todaySec:60,seasonSec:30,intensity:1,colors:colors.initial,...resetDefaults,cycleStart:Date.now(),control:null};
+ const pref={frame:0,displayMode:'auto',todaySec:60,seasonSec:30,intensity:1,colors:colors.initial,skinMode:1,...resetDefaults,cycleStart:Date.now(),control:null};
  try{
   const p=JSON.parse(fs.readFileSync(file,'utf8'));
   if(validIntensity(p.intensity))pref.intensity=p.intensity;
+  if([0,1,2].includes(p.skinMode))pref.skinMode=p.skinMode;
   if(colors.valid(p.colors))pref.colors=p.colors;
   if(validFrame(p.frame))pref.frame=p.frame;
   if(validMode(p.displayMode))pref.displayMode=p.displayMode;
@@ -294,7 +325,7 @@ function frameControl(folder,publish,manual){
   const choice=req.url.slice(token.length+2);
   const fields=choice.split('/');
   const frame=Number(fields[0]);
-  const config={frame,colors:pref.colors,intensity:pref.intensity,displayMode:pref.displayMode,todaySec:pref.todaySec,seasonSec:pref.seasonSec};
+  const config={frame,skinMode:pref.skinMode,colors:pref.colors,intensity:pref.intensity,displayMode:pref.displayMode,todaySec:pref.todaySec,seasonSec:pref.seasonSec};
   for(const key of Object.keys(resetDefaults))config[key]=pref[key];
   const done=code=>{res.writeHead(code,{'Connection':'close','Cache-Control':'no-store'});res.end()};
   if(!pref.control||req.headers.host!=='127.0.0.1:'+pref.control.port||
@@ -303,14 +334,18 @@ function frameControl(folder,publish,manual){
   const action=reset||choice==='check'||/^fault\/\d+\.\d+\.\d+$/.test(choice);
   if(!action&&(!validFrame(frame)||String(frame)!==fields[0]))return done(403);
   if(!action&&fields.length!==1){
-   if(![4,7,8,9].includes(fields.length)||!validMode(fields[1]))return done(403);
+   if(![4,7,8,9,10].includes(fields.length)||!validMode(fields[1]))return done(403);
    config.displayMode=fields[1];
    for(const [i,k] of [[2,'todaySec'],[3,'seasonSec']]){
     const n=Number(fields[i]);
     if(!validTime(n)||String(n)!==fields[i])return done(403);
     config[k]=n
    }
-   if(fields.length===9){
+   if(fields.length===10){
+    if(!/^[012]$/.test(fields[9]))return done(403);
+    config.skinMode=Number(fields[9])
+   }
+   if(fields.length>=9){
     if(!colors.valid(fields[8]))return done(403);
     config.colors=fields[8]
    }
@@ -361,6 +396,7 @@ async function main(){
  try{old=JSON.parse(fs.readFileSync(sessionFile,'utf8'))}catch{}
  let status='starting',next=0,busy=false;
  const {pref}=frameControl(root,publish,manual);
+ const readSkin=personalSkin();
  let s=restore(old,sid,Date.now(),pref);
  const lane=laneScheduler(old?.session===sid?old.lanePlan:null,Date.now()/1000,pref.intensity);
  const serialize=value=>JSON.stringify({...value,lanePlan:lane.plan});
@@ -371,6 +407,8 @@ async function main(){
  function publish(){
   try{
    const data={...publicView(s,status),...pref,lane:lane.snapshot(Date.now()/1000)};
+   const skin=readSkin();
+   if(skin)data.skin=skin;
    if(process.send)process.send({type:'snapshot',data});
    else writeAtomic(display,'window.LANE_STATE='+JSON.stringify(data)+';')
   }catch{}
@@ -422,5 +460,5 @@ async function main(){
  tick();setInterval(tick,1000);setInterval(publish,5000)
 }
 if(require.main===module)main().catch(()=>process.exit(2));
-module.exports={intervals,laneScheduler,lanePools,clientDirs,findClient,failure,main,local,web,normalize,begin,day,delta,update,publicView,frameControl,restore,clearToday,resetDue,resetDefaults};
+module.exports={personalSkin,intervals,laneScheduler,lanePools,clientDirs,findClient,failure,main,local,web,normalize,begin,day,delta,update,publicView,frameControl,restore,clearToday,resetDue,resetDefaults};
 

@@ -212,6 +212,14 @@ main:has(#colorBox[open]) #preview{position:sticky;top:0;align-self:start;z-inde
 @media(max-width:266px){#colorEdit label{grid-template-columns:100%}#colorEdit{align-items:center}#colorSlots .swatches{transform:scale(.72)}#colorTitle{display:none}}
 @media(max-height:310px){#colorBox summary{padding:5px 6px}#controls:not(:has(details[open])) #colorBox{grid-column:1/-1}}
 @media(min-width:760px) and (max-height:310px){#controls:not(:has(details[open])) :is(#colorBox,#resetBox){grid-column:auto}}
+#personal{grid-column:1/-1;min-width:0;padding:9px;display:grid;gap:8px;background:var(--panel);border:1px solid var(--edge);border-radius:8px}
+#personal small{display:block;color:var(--muted);font:600 10px/1.5 "Segoe UI";letter-spacing:.12em}
+#skinName{font-size:14px;color:var(--ink);overflow-wrap:anywhere}
+#skinSwitch{display:flex;width:100%;justify-content:space-between;text-align:left;gap:5px}
+#skinOptions{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(82px,100%),1fr));gap:4px}
+#skinOptions button{border:1px solid #48566c;font-size:12px;padding:5px 3px}
+#skinOptions button[aria-pressed=true]{border-color:var(--mint);color:var(--mint);background:#1a3838}
+#skinOptions #skinOff{grid-column:1/-1;border:none;color:var(--muted);padding:2px}
 </style>
 <body data-view="dock">
 <header>
@@ -232,7 +240,14 @@ main:has(#colorBox[open]) #preview{position:sticky;top:0;align-self:start;z-inde
    <span id="timer"></span>
   </div>
   <div id="pages"></div>
-  <div class="bar">
+  <div id="personal" hidden>
+   <button id="skinSwitch" role="switch" aria-label="専用スキン" aria-checked="false"><span><small>PERSONAL SKIN</small><b id="skinName"></b></span><span class="track"></span></button>
+   <div id="skinOptions">
+    <button id="skinDefault">専用カラー</button><button id="skinCustom">カスタム色</button>
+    <button id="skinOff">通常デザインに戻す</button>
+   </div>
+  </div>
+  <div class="bar" id="frameRow">
    <label class="tag" for="frame"><svg viewBox="0 0 20 20"><path d="M2 7V3H7M13 3H18V7M2 13V17H7M13 17H18V13M6 10 10 6 14 10 10 14Z"/></svg>枠</label>
    <div class="pager">
     <button id="prev" aria-label="前の枠"><svg viewBox="0 0 20 20"><path d="m12 5-5 5 5 5"/></svg></button>

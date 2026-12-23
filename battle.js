@@ -68,6 +68,77 @@ function lanePage(s,now=Date.now()){
 }
 function battle(canvas){
 let scene;
+// Optional theme resources are decoded once per content id. A late decode
+ // cannot replace a newer theme, and missing assets leave the stock view usable.
+ let requestedSkin='',loadedSkin=null,skin=null,unitStyle=null;
+ function prepareSkin(data){
+  const id=data?.format===1?data.id:'';
+  if(id===requestedSkin)return;
+  requestedSkin=id;
+  loadedSkin?.image.close();
+  if(loadedSkin?.font)document.fonts.delete(loadedSkin.font);
+  loadedSkin=null;
+  if(!id)return;
+  const bytes=s=>Uint8Array.from(atob(s),ch=>ch.charCodeAt(0));
+  (async()=>{
+   const image=await createImageBitmap(new Blob([bytes(data.background)],{type:'image/webp'}));
+   if(image.width!==1280||image.height!==608||id!==requestedSkin){image.close();return}
+   let font=null;
+   if(data.font)try{
+    font=await new FontFace('LaneAlternate',bytes(data.font)).load()
+   }catch{}
+   if(id!==requestedSkin){image.close();return}
+   if(font)document.fonts.add(font);
+   loadedSkin={...data,image,font,face:'"'+data.family+'","LaneAlternate","Yu Mincho",Georgia,serif'}
+  })().catch(()=>{})
+ }
+ function themedText(value,x,y,size,limit,colors,extra=.16){
+  const s=String(value);
+  g.save();g.font='400 '+size+'px '+skin.face;g.textBaseline='alphabetic';g.textAlign='left';
+  const m=g.measureText(s),w=m.actualBoundingBoxLeft+m.actualBoundingBoxRight;
+  const base=(m.actualBoundingBoxAscent-m.actualBoundingBoxDescent)/2;
+  const a=m.actualBoundingBoxLeft-w*.5,h=(m.actualBoundingBoxAscent+m.actualBoundingBoxDescent)/2;
+  g.translate(x,y);g.scale(min(1,limit/max(1,w)),1);
+  g.lineJoin='round';g.strokeStyle='#0c090e';g.lineWidth=1.25;g.strokeText(s,a,base);
+  const paint=shade(0,-h,0,h,...colors);
+  g.fillStyle=paint;g.fillText(s,a,base);
+  g.strokeStyle=paint;g.lineWidth=extra;g.strokeText(s,a,base);g.restore()
+ }
+ function themedPair(n,label,x,y,size,unit,col,space,ratio,gap,dy=5){
+  function width(s,z){
+   g.font='400 '+z+'px '+skin.face;
+   const m=g.measureText(String(s));return m.actualBoundingBoxLeft+m.actualBoundingBoxRight
+  }
+  const uw=min(width(label,unit),space*ratio),nw=min(width(n,size),max(1,space-gap-uw));
+  themedText(n,x-(uw+gap)/2,y,size,nw,col,.34);
+  themedText(label,x+(nw+gap)/2,y+dy,unit,uw,col.slice(1),.12)
+ }
+ function themedHeader(name){
+  const [x,y,w,z,lx,ly,lw,ls,us]=skin.positions,p=skin.palette;
+  g.drawImage(skin.image,0,-95,640,304);
+  const title=name.replace(/[A-Z]{3,}/g,v=>v[0]+v.slice(1).toLowerCase());
+  themedText(title,x,y,z,w,p.slice(0,3));
+  themedPair(state.lp??'—','LP',lx,ly,ls,us,p.slice(9,12),lw,.34,9,4)
+ }
+ function themedValues(vals,season){
+  const [wx,lx,y,room,ds,du,ss,su,cx,cy,cw,cs,cu]=skin.positions.slice(9);
+  const p=skin.palette,w=season?vals.seasonW:vals.w,l=season?vals.seasonL:vals.l;
+  const sz=season?ss:ds,u=season?su:du;
+  themedPair(w,'Win',wx,y,sz,u,p.slice(3,6),room,season?.43:.56,9);
+  themedPair(l,'Lose',lx,y,sz,u,p.slice(6,9),room,season?.46:.58,9);
+  if(season)themedText(w+l?(100*w/(w+l)).toFixed(1)+'%':'—%',cx,cy,cs,cw,p.slice(9,12),.35);
+  else themedPair(vals.lp==null?'—':sign(vals.net),'LP',cx,cy,cs,cu,p.slice(9,12),cw,.3,10)
+ }
+ function themedFooter(season,label){
+  const [x,y,w,sz]=skin.positions.slice(22),col=skin.palette[12];
+  const n=abs(state.s);
+  if(state.rank&&state.status==='ok'&&!(scene.result&&scene.won)){
+   label=season?'Season':'Today'+(n>=2?'   '+n+(state.s>0?' Win Streak':' Loss Streak'):'')
+  }
+  themedText(label,x,y,sz,w,[col,col],.09)
+ }
+
+
 
 const ink='#0a1425',gold='#ffc65f',cream='#fff2ad',white='#fffbed';
 let blue=['#18429c','#228cff','#85f1ff'],red=['#a12047','#f43f57','#ffac95'],yellow=['#ac571c','#f9aa26','#fff49e'];
@@ -79,8 +150,17 @@ let m=[1,0,0,1,0,0];
 const R=Math.round;
 function color(s){
  if(palette.has(s))return palette.get(s);
+ const key=s;
+ if(unitStyle&&s.length===7){
+  if(s===gold||s==='#ffcf66')s=unitStyle[5];
+  if(s===cream)s=unitStyle[6];
+  if(s==='#b76b30'||s==='#97602d')s=unitStyle[3];
+  if(s==='#ffab42')s=unitStyle[1];
+  const [r,g,b]=rgb(s),v=.23*r+.55*g+.22*b;
+  if(v>155)s=blend(s,unitStyle[2],((v-155)/100)*.54)
+ }
  const k=parseInt(s.slice(1,7),16),a=s.length===9?parseInt(s.slice(7),16):255;
- const b=(a<<24)|((k&255)<<16)|(k&65280)|(k>>>16);palette.set(s,b);return b
+ const b=(a<<24)|((k&255)<<16)|(k&65280)|(k>>>16);palette.set(key,b);return b
 }
 const c={globalAlpha:1,save(){stack.push([m.slice(),this.globalAlpha])},restore(){[m,this.globalAlpha]=stack.pop()},translate(x,y){m[4]+=m[0]*x+m[2]*y;m[5]+=m[1]*x+m[3]*y},rotate(th){let [a,b,d,e,x,y]=m;const u=cos(th),v=sin(th);m=[a*u+d*v,b*u+e*v,d*u-a*v,e*u-b*v,x,y]},scale(x,y){m[0]*=x;m[1]*=x;m[2]*=y;m[3]*=y}};
 function row(x,r,y,v){
@@ -190,7 +270,8 @@ function updateColors(){
  const key=latest.colors;
  if(!theme||settingsKey!==key){
   settingsKey=key;
-  theme=LaneFrames.colors.decode(key)[0]
+  theme=LaneFrames.colors.decode(key)[0];
+  if(unitStyle)theme={...theme,a:unitStyle[0],b:unitStyle[1],grad:false,rainbow:false}
  }
  const {a,b}=hue(theme,t);
  const id=a+b+Number(theme.grad);
@@ -205,7 +286,7 @@ function updateColors(){
  red=b===original[1][1]?original[1]:dye(b,1)
 }
 function dye(hex,side){
- const s=blend(hex,'#140e35',.48),h=blend(hex,'#fff9ec',.35),rim=blend(hex,'#edffff',.65);
+ const s=blend(hex,'#140e35',.48),h=blend(hex,unitStyle?.[3]||'#fff9ec',.35),rim=blend(hex,unitStyle?.[4]||'#edffff',.65);
  const p=[s,hex,rim];p.side=side;
  pal.set(p,{...basePal,m:hex,h,t:rim,s,d:blend(hex,'#100f28',.74)});
  return p
@@ -353,8 +434,10 @@ function banner(drop,angle){
  const [metal,light,,face,deep]=LaneFrames.palette(name);
  const idx=Number.isInteger(state.frame)&&LaneFrames.titles[state.frame]?state.frame:0;
  const plateId=name+'-'+idx;
- if(plateKey!==plateId){LaneFrames.draw(plate,name,idx);plateKey=plateId}
+ if(!skin&&plateKey!==plateId){LaneFrames.draw(plate,name,idx);plateKey=plateId}
  g.save();g.translate(320,100+drop);g.rotate(angle);g.translate(-320,-100);
+ if(skin)themedHeader(name);
+ else{
  g.drawImage(plate,0,0,640,288);
  const minimal=idx===9||idx===19;
  if(!minimal){g.save();g.translate(107,62);g.scale(.9,.9);gem(0,0,light);g.restore()}
@@ -363,11 +446,13 @@ function banner(drop,angle){
  pair(state.lp??'—','LP',480,60,63,46,light,146,6);
  g.fillStyle=shade(54,0,586,0,light+'00',light+'ae',light+'66',light+'ae',light+'00');
  g.fillRect(54,87,532,2);
+ }
  const {key,u,from,to,result,draw,hit,a,before,after,page,headline,won}=scene;
  const fade=(s,len)=>ease((u-s)/len);
  const wipe={sweep:(u*752-50),paint:(u*770-61),write:760*ease((u-.12)/.8)-69,fall:min(224,runEdge(key,u))+425*ease((u-.59)/.36),sleepy:620*ease((u-.61)/.33),chase:runEdge(key,u),king:runEdge(key,u)+320*ease((u-.38)/.14),rush:runEdge(key,u)}[key];
  function values(updated){
   const vals=updated?to:from,season=updated?scene.endSeason:scene.startSeason;
+  if(skin)return themedValues(vals,season);
   if(season){
    pair(vals.seasonW,'Win',142,126,69,39,'#81e6ff',160,5);
    pair(vals.seasonL,'Lose',498,126,69,39,'#ff9c98',160,5);
@@ -446,11 +531,14 @@ function banner(drop,angle){
   const season=page?scene.endSeason:scene.startSeason;
   const streak=abs(q)>=2&&!season?'  '+abs(q)+(q>0?'連勝':'連敗'):'';
   const label=result&&won?headline:!state.rank?'接続待ち':state.status!=='ok'?'再接続中':season?'シーズン成績':'今日の成績'+streak;
+  if(skin)themedFooter(season,label);
+  else{
   const width=result?146:streak?151:114;
   g.save();g.translate(320,181);
   path('M-'+width+' -17 H'+width+' l-12 17 12 17 H-'+width+' l12 -17Z',deep,'#080b12',5);
   path('M-'+width+' -17 H'+width+' l-12 17 12 17 H-'+width+' l12 -17Z',shade(0,-16,0,16,face,deep),metal,2.3);
   lettering(label,0,0,29,light,width*2-32,800);g.restore()
+  }
  }
  g.restore()
 }
@@ -1796,6 +1884,9 @@ function direct(now){
 }
 
 function drawFrame(){
+ skin=latest.skinMode!==0?loadedSkin:null;
+ const units=skin&&latest.skinMode===1?skin.units:null;
+ if(unitStyle!==units){palette.clear();unitStyle=units;settingsKey=null;paletteKey=null}
  updateColors();
  m=[1,0,0,1,0,-154];px.fill(0);g.setTransform(2,0,0,2,0,0);g.clearRect(0,0,640,304);g.imageSmoothingEnabled=true;
  g.save();g.translate(0,95);banner(0,0);g.restore();act();
@@ -1804,7 +1895,8 @@ function drawFrame(){
   if(!theme.result)[blue,red]=original;
   try{if(scene.shared)trio();else helper()}finally{blue=left;red=right}
  }
- layer.putImageData(image,0,0);g.imageSmoothingEnabled=false;g.drawImage(brush,0,0)
+ layer.putImageData(image,0,0);g.imageSmoothingEnabled=false;if(unitStyle)g.globalAlpha=.94;
+ g.drawImage(brush,0,0);g.globalAlpha=1
 }
 
 let latest=state,shown=false,job=null,lastEvent='',demoIndex=0;
@@ -1818,6 +1910,7 @@ function start(key,dir,from,to,startSeason,endSeason,diff=0,preview=false){
 }
 function setData(v){
  if(!v||!Number.isFinite(v.net)||!Number.isInteger(v.w)||!Number.isInteger(v.l))return;
+ prepareSkin(v.skin);
  const prev=latest,fresh=v.since!==prev.since||!prev.rank||!v.rank;
  latest=v;
  if(fresh){

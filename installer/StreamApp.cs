@@ -24,7 +24,7 @@ class StreamApp : ApplicationContext {
  internal static void Register(bool run){
   using(var k=Registry.CurrentUser.CreateSubKey(Reg)){
    var exe=Path.Combine(Home,"RemoveStreamlabs.exe");
-   k.SetValue("DisplayName","Lane Brawl for Streamlabs");k.SetValue("DisplayVersion","1.0.5");
+   k.SetValue("DisplayName","Lane Brawl for Streamlabs");k.SetValue("DisplayVersion","1.0.6");
    k.SetValue("Publisher","Stail-sketch");k.SetValue("InstallLocation",Home);k.SetValue("DisplayIcon",Tray);
    k.SetValue("UninstallString","\""+exe+"\"");k.SetValue("NoModify",1);k.SetValue("NoRepair",1);
   }

@@ -19,14 +19,32 @@ function makeDock(view){
  };
  const titles={today:'今日の成績',season:'シーズン成績'};
  const colors=LaneFrames.colors;
- const prefs=s=>({frame:s.frame??0,colors:colors.valid(s.colors)?s.colors:colors.initial,displayMode:s.displayMode||'auto',todaySec:s.todaySec||60,seasonSec:s.seasonSec||30,
+ const prefs=s=>({frame:s.frame??0,skinMode:s.skinMode??1,colors:colors.valid(s.colors)?s.colors:colors.initial,displayMode:s.displayMode||'auto',todaySec:s.todaySec||60,seasonSec:s.seasonSec||30,
   resetOnStart:s.resetOnStart??true,resetDaily:s.resetDaily??true,resetMinute:s.resetMinute??0,intensity:s.intensity??1});
- const path=p=>[p.frame,p.displayMode,p.todaySec,p.seasonSec,+p.resetOnStart,+p.resetDaily,p.resetMinute,p.intensity,...(colors.valid(current?.colors)?[p.colors]:[])].join('/');
+ const path=p=>[p.frame,p.displayMode,p.todaySec,p.seasonSec,+p.resetOnStart,+p.resetDaily,p.resetMinute,p.intensity,...(colors.valid(current?.colors)?[p.colors]:[]),...(current?.skin?[p.skinMode]:[])].join('/');
  const pages=Object.keys(titles);
  let current=null,draft=prefs({}),anchor=0,dirty=false,writing=false,debounce,notice='',revision=0,confirmed='',deadline=0;
  const picker=id('frame'),intensity=id('intensity');
  intensity.onchange=()=>change('intensity',Number(intensity.value));
  const colorBox=id('colorBox');
+ let lastSkinMode=1;
+ id('skinSwitch').onclick=()=>change('skinMode',draft.skinMode?0:lastSkinMode);
+ id('skinDefault').onclick=()=>change('skinMode',1);
+ id('skinCustom').onclick=()=>change('skinMode',2);
+ id('skinOff').onclick=()=>change('skinMode',0);
+ function renderSkin(){
+  const skin=current.skin,active=!!skin&&draft.skinMode!==0;
+  id('personal').hidden=!skin;
+  id('frameRow').hidden=active;
+  id('skinName').textContent=skin?.name||'';
+  id('skinSwitch').setAttribute('aria-checked',String(active));
+  id('skinOptions').hidden=!active;
+  if(active)lastSkinMode=draft.skinMode;
+  id('skinDefault').setAttribute('aria-pressed',String(draft.skinMode===1));
+  id('skinCustom').setAttribute('aria-pressed',String(draft.skinMode===2));
+  id('colorNote').textContent=active?'勝敗の文字色はスキンに連動':'Win / Lose の色は固定';
+  if(active&&draft.skinMode===1){colorBox.open=false;colorBox.hidden=true}
+ }
  let slotMode='',renderedColors='';
  const selected=()=>colors.decode(draft.colors);
  function editColor(update,delay=0){
@@ -233,7 +251,7 @@ function makeDock(view){
    id('minus-'+k).disabled=n<=5;
    id('plus-'+k).disabled=n>=600
   }
-  renderColors();renderReset();clock();help();view.setData(display())
+  renderColors();renderSkin();renderReset();clock();help();view.setData(display())
  }
  function receive(s){
   const changed=current?.control?.token!==s.control?.token;
