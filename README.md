@@ -4,7 +4,11 @@ Windows 版 OBS Studio と Streamlabs Desktop 用のソロ・デュオ戦績オ�
 
 ![Lane Brawl の表示例](installer/board.png)
 
-## v1.0.6　専用スキンの読み込み
+## v1.0.7　専用スキンの文字表示を改善
+
+小さく表示したときに読みやすいよう、対象の専用スキンで勝敗・LP・集計期間の文字を調整しました。お手元のパッチはそのまま使えます。通常デザインの表示は変わりません。
+
+## 専用スキンの使い方
 
 専用パッチをお持ちの方は、通常版の導入後に同じ Windows ユーザーでパッチを実行します。スキンを検出すると OBS のドックまたは Streamlabs 版の設定画面に「PERSONAL SKIN」が表示されます。通常版に個別のデザインは含まれていません。
 
@@ -20,8 +24,8 @@ OBS のドックまたは Streamlabs 版の設定画面で「ミニオンカラ�
 
 | 配信ソフト | Windows 10 / 11 x64 用インストーラー |
 | --- | --- |
-| Streamlabs Desktop または両方 | [共通セットアップ v1.0.6（Streamlabs 対応は試用版）](https://github.com/Stail-sketch/LaneBrawl/releases/download/v1.0.6/LaneBrawl-Setup-OBS-Streamlabs-v1.0.6.exe) |
-| OBS Studio のみ | [OBS 専用セットアップ v1.0.6](https://github.com/Stail-sketch/LaneBrawl/releases/download/v1.0.6/LaneBrawl-BrowserSetup-v1.0.6.exe) |
+| Streamlabs Desktop または両方 | [共通セットアップ v1.0.7（Streamlabs 対応は試用版）](https://github.com/Stail-sketch/LaneBrawl/releases/download/v1.0.7/LaneBrawl-Setup-OBS-Streamlabs-v1.0.7.exe) |
+| OBS Studio のみ | [OBS 専用セットアップ v1.0.7](https://github.com/Stail-sketch/LaneBrawl/releases/download/v1.0.7/LaneBrawl-BrowserSetup-v1.0.7.exe) |
 
 **Streamlabs Desktop** を一度起動してシーンを作成し、終了してから共通セットアップで追加先を選んでください。設定は Windows の通知領域から開けます。[Streamlabs 版の導入方法と手動追加の手順](installer/Streamlabs.md)
 
@@ -80,7 +84,7 @@ Windows 10 / 11 x64 の標準インストール版 OBS Studio 向けです。ポ
 
 ### 配信中に追加する場合
 
-1. OBS を開いたまま **LaneBrawl-BrowserSetup-v1.0.6.exe** を実行し、「インストール」を押します。シーンの選択欄は、手動追加を省略した場合の次回起動先です。
+1. OBS を開いたまま **LaneBrawl-BrowserSetup-v1.0.7.exe** を実行し、「インストール」を押します。シーンの選択欄は、手動追加を省略した場合の次回起動先です。
 2. **設定ドック** は「ドック URL をコピー」を押し、OBS の「ドック」→「カスタムブラウザドック」を開きます。空いている行に名前「LANE」とコピーした URL を入力して「適用」を押します。
 3. **配信用オーバーレイ** は「オーバーレイ URL をコピー」を押し、表示したいシーンの「ソース」→「＋」→「ブラウザ」→「新規作成」を選びます。「ローカルファイル」はオフのまま、既存の URL をすべて消して貼り付け、幅 **320**・高さ **152** にして「OK」を押します。スタジオモードでは本番への切り替え時に表示されます。
 4. 反映されたらセットアップ画面を閉じて構いません。OBS が終了するまで補助アプリが動作し、終了後に自動起動と未登録の項目を設定します。配信中に OBS の設定ファイルを直接書き換えません。
@@ -99,7 +103,7 @@ Windows 10 / 11 x64 の標準インストール版 OBS Studio 向けです。ポ
 
 セットアップは現在の Windows ユーザーの設定だけを変更します。既存のシーン内の配置を引き継ぎ、変更前の OBS 設定は `%LOCALAPPDATA%\LaneBrawl\Backups` に保存します。バックアップは共有しないでください。削除する場合は OBS を閉じ、Windows の「インストールされているアプリ」で「Lane Brawl」をアンインストールします。
 
-インストーラーには Windows 用のコード署名がないため、SmartScreen の警告が表示される場合があります。[公式の配布ページ](https://github.com/Stail-sketch/LaneBrawl/releases/tag/v1.0.6) でファイル名と SHA-256 を確認してください。
+インストーラーには Windows 用のコード署名がないため、SmartScreen の警告が表示される場合があります。[公式の配布ページ](https://github.com/Stail-sketch/LaneBrawl/releases/tag/v1.0.7) でファイル名と SHA-256 を確認してください。
 
 ## ZIP で手動セットアップする場合
 

@@ -1,11 +1,11 @@
 # Lane Brawl for Streamlabs Desktop
 
-Windows 10 / 11 x64 用です。ソロ・デュオの集計、Win / Lose、LP、ミニオン演出は Lane Brawl v1.0.6 と共通です。
+Windows 10 / 11 x64 用です。ソロ・デュオの集計、Win / Lose、LP、ミニオン演出は Lane Brawl v1.0.7 と共通です。
 
 ## 初めて使うとき
 
 1. Streamlabs Desktop で追加先のシーンを作成し、アプリを終了します。通知領域に残っている場合は、そこからも終了してください。
-2. LaneBrawl-Setup-OBS-Streamlabs-v1.0.6.exe を実行します。「Streamlabs Desktop」を選び、追加先のシーンを確認して「インストール」を押します。
+2. LaneBrawl-Setup-OBS-Streamlabs-v1.0.7.exe を実行します。「Streamlabs Desktop」を選び、追加先のシーンを確認して「インストール」を押します。
 3. Streamlabs Desktop を開き、選んだシーンに「LANE | Solo Duo」があることを確認します。画面下中央から好きな位置に動かせます。
 4. LoL にログインします。設定は Windows の通知領域にある Lane Brawl のアイコンをダブルクリックして開きます。
 

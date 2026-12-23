@@ -89,12 +89,16 @@ let scene;
    }catch{}
    if(id!==requestedSkin){image.close();return}
    if(font)document.fonts.add(font);
-   loadedSkin={...data,image,font,face:'"'+data.family+'","LaneAlternate","Yu Mincho",Georgia,serif'}
+   // Match the already-distributed skin by content ID. Other themes keep their typography.
+   loadedSkin={...data,image,font,compact:id==='c380f6801c5f51329960',face:'"'+data.family+'","LaneAlternate","Yu Mincho",Georgia,serif'}
   })().catch(()=>{})
  }
- function themedText(value,x,y,size,limit,colors,extra=.16){
+ function themedFont(size,caption){
+  return caption?'bold '+size+'px Georgia,serif':'400 '+size+'px '+skin.face
+ }
+ function themedText(value,x,y,size,limit,colors,extra=.16,caption=false){
   const s=String(value);
-  g.save();g.font='400 '+size+'px '+skin.face;g.textBaseline='alphabetic';g.textAlign='left';
+  g.save();g.font=themedFont(size,caption);g.textBaseline='alphabetic';g.textAlign='left';
   const m=g.measureText(s),w=m.actualBoundingBoxLeft+m.actualBoundingBoxRight;
   const base=(m.actualBoundingBoxAscent-m.actualBoundingBoxDescent)/2;
   const a=m.actualBoundingBoxLeft-w*.5,h=(m.actualBoundingBoxAscent+m.actualBoundingBoxDescent)/2;
@@ -105,13 +109,17 @@ let scene;
   g.strokeStyle=paint;g.lineWidth=extra;g.strokeText(s,a,base);g.restore()
  }
  function themedPair(n,label,x,y,size,unit,col,space,ratio,gap,dy=5){
-  function width(s,z){
-   g.font='400 '+z+'px '+skin.face;
+  const compact=skin.compact;
+  if(compact){
+   label=label.toLowerCase();unit=label==='lp'?34:35;gap=10;dy=3
+  }
+  function width(s,z,caption=false){
+   g.font=themedFont(z,caption);
    const m=g.measureText(String(s));return m.actualBoundingBoxLeft+m.actualBoundingBoxRight
   }
-  const uw=min(width(label,unit),space*ratio),nw=min(width(n,size),max(1,space-gap-uw));
+  const uw=min(width(label,unit,compact),space*ratio),nw=min(width(n,size),max(1,space-gap-uw));
   themedText(n,x-(uw+gap)/2,y,size,nw,col,.34);
-  themedText(label,x+(nw+gap)/2,y+dy,unit,uw,col.slice(1),.12)
+  themedText(label,x+(nw+gap)/2,y+dy,unit,uw,compact?col.slice(0,2):col.slice(1),compact?.42:.12,compact)
  }
  function themedHeader(name){
   const [x,y,w,z,lx,ly,lw,ls,us]=skin.positions,p=skin.palette;
@@ -134,6 +142,7 @@ let scene;
   const n=abs(state.s);
   if(state.rank&&state.status==='ok'&&!(scene.result&&scene.won)){
    label=season?'Season':'Today'+(n>=2?'   '+n+(state.s>0?' Win Streak':' Loss Streak'):'')
+   if(skin.compact)return themedText(label.toLowerCase(),x,y,26,w,['#dfd3d6','#cabec1'],.38,true)
   }
   themedText(label,x,y,sz,w,[col,col],.09)
  }
