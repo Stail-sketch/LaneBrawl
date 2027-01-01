@@ -76,6 +76,7 @@ let scene;
   if(id===requestedSkin)return;
   requestedSkin=id;
   loadedSkin?.image.close();
+  loadedSkin?.sheet?.close();
   if(loadedSkin?.font)document.fonts.delete(loadedSkin.font);
   loadedSkin=null;
   if(!id)return;
@@ -87,10 +88,15 @@ let scene;
    if(data.font)try{
     font=await new FontFace('LaneAlternate',bytes(data.font)).load()
    }catch{}
-   if(id!==requestedSkin){image.close();return}
+   let sheet=null;
+   if(data.pixel?.sheet)try{
+    sheet=await createImageBitmap(new Blob([bytes(data.pixel.sheet)],{type:'image/webp'}));
+    if(sheet.width!==1280||sheet.height!==608){sheet.close();sheet=null}
+   }catch{}
+   if(id!==requestedSkin){image.close();sheet?.close();return}
    if(font)document.fonts.add(font);
    // Match the already-distributed skin by content ID. Other themes keep their typography.
-   loadedSkin={...data,image,font,compact:id==='c380f6801c5f51329960',face:'"'+data.family+'","LaneAlternate","Yu Mincho",Georgia,serif'}
+   loadedSkin={...data,image,font,sheet,labels:new Map(),compact:id==='c380f6801c5f51329960',face:'"'+data.family+'","LaneAlternate","Yu Mincho",Georgia,serif'}
   })().catch(()=>{})
  }
  function themedFont(size,caption){
@@ -121,9 +127,72 @@ let scene;
   themedText(n,x-(uw+gap)/2,y,size,nw,col,.34);
   themedText(label,x+(nw+gap)/2,y+dy,unit,uw,compact?col.slice(0,2):col.slice(1),compact?.42:.12,compact)
  }
+
+ // Bitmap captions use a 400 x 190 design grid. Cache actual output pixels
+ // and draw through the existing transform so swaps, clipping and flips work.
+ function bitmapText(value,x,y,h,width,color,gap){
+  const s=String(value).toUpperCase().replace(/[^A-Z0-9 +%./-]/g,'-');
+  if(!s)return;
+  const {glyphs,colors}=skin.pixel,pal=colors[color],cache=skin.labels;
+  const key=[s,x,y,h,width,color,gap].join(':');
+  let tile=cache.get(key);
+  if(!tile){
+   const chars=Array.from(s,k=>glyphs[k]),n=chars.reduce((v,r)=>v+r[0].length+gap,0)-gap;
+   const dx=min(width/n,h/chars[0].length*1.04);
+   let pos=x-n*dx/2;
+   const left=floor(pos*3.2)-5,top=floor((y-h/2)*3.2)-5;
+   const buffer=document.createElement('canvas');
+   buffer.width=Math.ceil(n*dx*3.2)+12;buffer.height=Math.ceil(h*3.2)+14;
+   const ctx=buffer.getContext('2d'),rects=[];
+   for(const rows of chars){
+    rows.forEach((row,j)=>{
+     const edge=i=>R((pos+i*dx)*3.2)-left,level=i=>R((y-h/2+h*i/rows.length)*3.2)-top;
+     for(const m of row.matchAll(/x+/g)){
+      const l=edge(m.index);
+      rects.push([l,level(j),edge(m.index+m[0].length)-l,level(j+1)-level(j),j/rows.length])
+     }
+    });
+    pos+=dx*(rows[0].length+gap)
+   }
+   const bold=s==='WIN'||s==='LOSE'||s.includes('STREAK')?1:0;
+   ctx.fillStyle='#080d20';
+   for(const [l,t,w,h] of rects)ctx.fillRect(l-3,t-3,w+6+bold,h+9);
+   ctx.fillStyle=pal[3];
+   for(const [l,t,w,h] of rects)ctx.fillRect(l,t+4,w+bold,h);
+   for(const [l,t,w,h,k] of rects){
+    ctx.fillStyle=pal[k<.12?0:k<.78?1:2];ctx.fillRect(l,t,w+bold,h)
+   }
+   tile={buffer,left,top};
+   if(cache.size>=40)cache.delete(cache.keys().next().value);
+   cache.set(key,tile)
+  }
+  g.drawImage(tile.buffer,tile.left/2,tile.top/2-95,tile.buffer.width/2,tile.buffer.height/2)
+ }
+ function bitmapValues(vals,season,w,l){
+  function team(n,win,x,col){
+   const len=String(n).length,small=season||len>1;
+   const box=len>=4?43:len===3?39:small?32:23;
+   const label=small?min(75-box,win?34:39):win?42:47;
+   const gap=small?4.4:5.6;
+   bitmapText(n,x-(label+gap)/2,123,small?23:31,box,col,2);
+   bitmapText(win?'WIN':'LOSE',x+(box+gap)/2,125,small?15.4:18.5,label,col,1.96)
+  }
+  team(w,true,101,2);team(l,false,299,3);
+  if(season)bitmapText(w+l?(100*w/(w+l)).toFixed(1)+'%':'-%',200,123,24,87,1,1.8);
+  else{
+   bitmapText(vals.lp==null?'-':sign(vals.net),184,123,26,61,1,2);
+   bitmapText('LP',233,127,16.3,26.7,1,1.45)
+  }
+ }
+
  function themedHeader(name){
   const [x,y,w,z,lx,ly,lw,ls,us]=skin.positions,p=skin.palette;
   g.drawImage(skin.image,0,-95,640,304);
+  if(skin.pixel){
+   bitmapText(name,130,80,21,114,0,1.7);
+   bitmapText(state.lp??'-',254,80,23.5,51,1,1.95);
+   return bitmapText('LP',300,82.8,16.4,27,1,1.4)
+  }
   const title=name.replace(/[A-Z]{3,}/g,v=>v[0]+v.slice(1).toLowerCase());
   themedText(title,x,y,z,w,p.slice(0,3));
   themedPair(state.lp??'—','LP',lx,ly,ls,us,p.slice(9,12),lw,.34,9,4)
@@ -131,6 +200,7 @@ let scene;
  function themedValues(vals,season){
   const [wx,lx,y,room,ds,du,ss,su,cx,cy,cw,cs,cu]=skin.positions.slice(9);
   const p=skin.palette,w=season?vals.seasonW:vals.w,l=season?vals.seasonL:vals.l;
+  if(skin.pixel)return bitmapValues(vals,season,w,l);
   const sz=season?ss:ds,u=season?su:du;
   themedPair(w,'Win',wx,y,sz,u,p.slice(3,6),room,season?.43:.56,9);
   themedPair(l,'Lose',lx,y,sz,u,p.slice(6,9),room,season?.46:.58,9);
@@ -141,9 +211,15 @@ let scene;
   const [x,y,w,sz]=skin.positions.slice(22),col=skin.palette[12];
   const n=abs(state.s);
   if(state.rank&&state.status==='ok'&&!(scene.result&&scene.won)){
+   if(skin.pixel){
+    const streak=!season&&n>=2;
+    return bitmapText(season?'SEASON':streak?n+(state.s>0?' WIN STREAK':' LOSS STREAK'):'TODAY',
+     199.5,159.5,streak?11:13.8,streak?90:85,0,streak?1.32:2.15)
+   }
    label=season?'Season':'Today'+(n>=2?'   '+n+(state.s>0?' Win Streak':' Loss Streak'):'')
    if(skin.compact)return themedText(label.toLowerCase(),x,y,26,w,['#dfd3d6','#cabec1'],.38,true)
   }
+  if(skin.pixel)return lettering(label,320,160,21,col,143,800);
   themedText(label,x,y,sz,w,[col,col],.09)
  }
 
@@ -657,7 +733,7 @@ for(let i=0;i<=2100;i++){
  ridge[R(pt(43,108,185,320))]=pt(38,36,11,11);
  ridge[R(pt(320,450,523,595))]=pt(11,11,32,36)
 }
-const edge=x=>R(247+ridge[clamp(R(x),43,595)]);
+const edge=x=>skin?.pixel?243:R(247+ridge[clamp(R(x),43,595)]);
 function tool(role,p,sw){
  c.save();c.translate(8,-8);
  if(role==='broom'){
@@ -1890,6 +1966,64 @@ function direct(now){
  cue={key:'',at:0,dur:1,side:1,seq:0,seed:lane?.seed??19};
  if(job?.dir||job&&!playing){cue.job=job;cue.quiet=true}
  else if(playing)Object.assign(cue,clip,{at:now-clip.start})
+ if(cue.key==='pickup'){cue.key='';cue.pickup=true}
+}
+
+
+// A local sheet adds a second, independent layer above the lane. It never
+// changes the choice, lifetime or score reveal of a built-in animation.
+function accents(){
+ if(!skin?.sheet)return;
+ const lift=cue.pickup;
+ if(!lift&&!cue.job)return;
+ m=[1,0,0,1,0,-154];
+ const {dir,key,a,hit,endSeason,to}=scene;
+ const chain=dir>0&&to.s>=3;
+ if(!lift&&!job.preview&&!chain){
+  // Keep some transitions free of extra art, in sync in both browser views.
+  const roll=(latest.lane?.seed||0)+key.charCodeAt(0)+(to.event?.seq||0)+key.length;
+  if(roll%(dir?3:2)===0)return
+ }
+ const u=lift?cue.at/cue.dur:dir?(a-hit+.32)/2.18:scene.v;
+ if(u<=0||u>=1)return;
+ const envelope=ease(u*6)*ease((1-u)*6);
+ function stamp(x,y,w,h,cx,cy,z=1,angle=0,alpha=1){
+  if(z<=0||alpha<=0)return;
+  g.save();g.globalAlpha=alpha;g.translate(cx,cy);g.rotate(angle);g.scale(z,z);
+  g.drawImage(skin.sheet,x*2,y*2,w*2,h*2,-w/2,-h/2,w,h);g.restore()
+ }
+ const shine=(x,y,z)=>stamp(385,165,40,40,x,y,z,0,envelope);
+ if(lift){
+  const grip=ease((u-.27)*7)-ease((u-.68)*7);
+  const y=89-30*grip,x=320+22*sin(u*PI*4)*grip;
+  const down=ease(u*4)-ease((u-.75)*4);
+  unit(x,y+154-(1-envelope)*120,1,1.86,yellow,'sword',.35*sin(t*14),.32*sin(u*16)*grip);
+  stamp(500,0,120,150,x,y-51-106*(1-down),.96,.035*sin(u*17));
+  for(const d of [-1,1])shine(x+d*48,y-23,grip*(.58+.29*sin(u*42)))
+ }else if(!dir){
+  const d=endSeason?1:-1;
+  for(const side of [-1,1]){
+   const x=320+side*146;
+   stamp(side===1?400:300,0,100,130,x,52,.87*envelope,side*.1*sin(8*u));
+   const f=side===d?1-u:u;
+   if(f<.5)unit(x+(f*120-28)*d,237-21*arc(f*2)-115*(1-envelope+ease((f-.4)*10)),d,1.7,yellow,side===d?'sword':'mage',.3,.25*d)
+  }
+  for(let i=0;i<11;i++)shine(192+i*25.6,39-19*sin(i*PI/10),.18+.34*arc((u-.04*(d>0?i:10-i))*2))
+ }else if(chain){
+  const w=376*ease(u*1.75);
+  stamp(0,155,w,57,132+w/2,25,1,0,envelope);
+  for(let i=0;i<7;i++)shine([162,215,254,319,378,414,478][i],[35,20,34,15,31,14,35][i],.75*arc((u-i*.071)*3))
+ }else if(dir>0){
+  const v=ease(u),x=20+700*v,y=51-30*arc(v);
+  stamp(0,0,200,70,x-61,y,.98,.15*(v-.5),envelope);
+  for(let i=0;i<6;i++)shine(110+i*72,34+14*sin(i*3.7),.75*arc((v-.095*i)*2))
+ }else{
+  const x=241+40*u,y=41-110*(1-ease(u*4))-110*ease((u-.76)*4)+4*sin(10*u);
+  unit(x,y+174,1,1.7,blue,'mage',0,-.2,0,true);
+  stamp(206,0,88,88,x,y,1+.06*sin(u*13),0,envelope);
+  for(let j=1;j<=3;j++)stamp(206,0,88,88,x-24-j*13,y+23-((u*80+j*17)%60),.29-j*.057,0,envelope);
+  icon(x+34,y+136,'z','#99ddff')
+ }
 }
 
 function drawFrame(){
@@ -1904,6 +2038,7 @@ function drawFrame(){
   if(!theme.result)[blue,red]=original;
   try{if(scene.shared)trio();else helper()}finally{blue=left;red=right}
  }
+ accents();
  layer.putImageData(image,0,0);g.imageSmoothingEnabled=false;if(unitStyle)g.globalAlpha=.94;
  g.drawImage(brush,0,0);g.globalAlpha=1
 }

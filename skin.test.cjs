@@ -18,7 +18,13 @@ test('missing or malformed personal skin is ignored and no user script or path i
   units:Array(7).fill('#220044'),palette:Array(13).fill('#abcdef'),positions:Array(26).fill(80),ignored:'not exported'};
  const set=delta=>{fs.writeFileSync(file,JSON.stringify({...item,...delta}));return read()};
  assert.equal(set({}).ignored,undefined);
- assert.equal(read().name,item.name);assert.equal(read(),read());
+ const pixel={colors:Array(4).fill(Array(4).fill('#123456')),sheet:item.background,
+  glyphs:Object.fromEntries(Array.from('ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789 +-%./',k=>[k,Array(8).fill('xx.xx')]))};
+ assert.deepEqual(set({pixel:{...pixel,ignored:'bad'}}).pixel,pixel);
+ for(const invalid of [null,{...pixel,sheet:'invalid'},{...pixel,colors:[]},{...pixel,glyphs:{}},
+  {...pixel,glyphs:{...pixel.glyphs,B:['bad']}},{...pixel,glyphs:{...pixel.glyphs,X:Array(18).fill('x')}}])
+  assert.equal(set({pixel:invalid}),null);
+ assert.equal(set({}).name,item.name);assert.equal(read(),read());
  for(const invalid of [{format:2},{name:'<a>'},{family:'bad"font'},{font:'AAAA'},{units:['bad']},{positions:[]},{background:'broken'}])assert.equal(set(invalid),null);
  assert.equal(set({name:'Updated'}).name,'Updated');fs.unlinkSync(file);assert.equal(read(),null)
 });
@@ -37,4 +43,18 @@ test('switching between stock, themed and custom keeps existing colors, schedule
  assert.equal(c.pref.cycleStart,cycle);
  c.server.close();c=frameControl(dir,()=>{});await once(c.server,'listening');
  assert.deepEqual([c.pref.skinMode,c.pref.frame,c.pref.resetMinute,c.pref.intensity,c.pref.colors],[2,6,225,2,colors.initial])
+});
+
+test('optional lane clip shares the rare schedule and plays at most once per session',()=>{
+ const {laneScheduler,lanePools}=require('./tracker.cjs');
+ for(const enabled of [false,true]){
+  const lane=laneScheduler(null,0,1,()=>.999);
+  const play=at=>{
+   lane.plan.due=[Infinity,Infinity,Infinity,at,Infinity];
+   lane.step(at,1,null,0,enabled);
+   return lane.plan.clip.key
+  };
+  assert.equal(play(3000),enabled?'pickup':lanePools[3].at(-1));
+  assert.ok(lanePools[3].includes(play(6000)))
+ }
 });

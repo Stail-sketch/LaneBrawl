@@ -225,7 +225,7 @@ function laneScheduler(previous,now,level,rng=Math.random){
  const plan=previous?.format===1&&validIntensity(previous.level)&&previous.due?.length===5?
   previous:{format:1,level,seed:Math.floor(rng()*100000),due:[],used:{},recent:[],clip:null,free:0,resultAt:0};
  if(!plan.due.length)plan.due=lanePools.map((_,i)=>next(i,now));
- function step(at,power,event,streak){
+ function step(at,power,event,streak,extras=false){
   let changed=false;
   if(power!==plan.level){
    plan.level=power;
@@ -241,7 +241,8 @@ function laneScheduler(previous,now,level,rng=Math.random){
   const start=at+1.25; // publish ahead of both browser sources' polling intervals
   for(let i=4;i>=0;i--){
    if(at<plan.due[i])continue;
-   const eligible=lanePools[i].filter(k=>plan.used[k]==null||
+   const pool=extras&&i===3?[...lanePools[i],"pickup"]:lanePools[i];
+   const eligible=pool.filter(k=>plan.used[k]==null||
     (i<3&&start-plan.used[k]>=[0,600,1800][i]));
    plan.due[i]=next(i,at);changed=true;
    if(!eligible.length||i===4&&rng()>=.25)continue;
@@ -288,18 +289,37 @@ function personalSkin(local=process.env.LOCALAPPDATA){
    if(stamp===next)return cached;
    stamp=next;cached=null;
    const raw=fs.readFileSync(file,'utf8');
-   const {format,name,family,palette,units,positions,background,font}=JSON.parse(raw);
+   const {format,name,family,palette,units,positions,background,font,pixel}=JSON.parse(raw);
    const colorsOK=(a,n)=>Array.isArray(a)&&a.length===n&&a.every(x=>typeof x==='string'&&/^#[\da-f]{6}$/i.test(x));
    const text=s=>typeof s==='string'&&/^[\p{L}\p{N} ._-]{1,42}$/u.test(s);
    if(format!==1||!text(name)||!text(family)||!colorsOK(palette,13)||!colorsOK(units,7)||
       !Array.isArray(positions)||positions.length!==26||!positions.every(n=>Number.isInteger(n)&&n>0&&n<=640))return null;
    if(typeof background!=='string'||typeof font!=='string')return null;
-   const b=Buffer.from(background,'base64'),f=Buffer.from(font,'base64');
-   if(b.toString('base64')!==background||b.toString('ascii',0,4)!=='RIFF'||b.readUInt32LE(4)!==b.length-8||
-      b.toString('ascii',8,16)!=='WEBPVP8X'||(b[20]&2)||b.readUIntLE(24,3)!==1279||b.readUIntLE(27,3)!==607)return null;
+   const webp=value=>{
+    if(typeof value!=='string')return false;
+    const b=Buffer.from(value,'base64');
+    return b.length>=30&&b.toString('base64')===value&&b.toString('latin1',0,4)==='RIFF'&&b.readUInt32LE(4)===b.length-8&&
+     b.toString('latin1',8,16)==='WEBPVP8X'&&!(b[20]&2)&&b.readUIntLE(24,3)===1279&&b.readUIntLE(27,3)===607
+   };
+   if(!webp(background))return null;
+   const f=Buffer.from(font,'base64');
+   let bitmap;
+   if(pixel!==undefined){
+    const {colors,glyphs,sheet}=pixel;
+    if(!Array.isArray(colors)||colors.length!==4||!colors.every(row=>colorsOK(row,4)))return null;
+    const alphabet='ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789 +-%./';
+    if(!glyphs||Object.keys(glyphs).length!==alphabet.length)return null;
+    for(const key of alphabet){
+     const rows=glyphs[key];
+     if(!Array.isArray(rows)||rows.length<5||rows.length>16||
+        !rows.every(row=>typeof row==='string'&&/^[.x]{1,16}$/.test(row)&&row.length===rows[0].length))return null
+    }
+    if(sheet!==undefined&&!webp(sheet))return null;
+    bitmap={colors,glyphs,sheet}
+   }
    // Only the supported, unmodified fallback typeface may be loaded.
    if(f.length&&(f.toString('base64')!==font||crypto.createHash('sha256').update(f).digest('hex')!=='d64afc0547059dd2e4a78da48bda0aba0a9901be58c7f8c201a8b2b6b4492cc8'))return null;
-   cached={id:hash(raw),format,name,family,palette,units,positions,background,font};
+   cached={id:hash(raw),format,name,family,palette,units,positions,background,font,...(bitmap?{pixel:bitmap}:{})};
    return cached
   }catch{cached=null;stamp='';return null}
  }
@@ -414,7 +434,7 @@ async function main(){
   }catch{}
  }
  function save(advanced=false){
-  if(!advanced)lane.step(Date.now()/1000,pref.intensity,s.event,s.s);
+  if(!advanced)lane.step(Date.now()/1000,pref.intensity,s.event,s.s,pref.skinMode!==0&&!!readSkin()?.pixel?.sheet);
   try{writeAtomic(sessionFile,serialize(s))}catch{status='storage'}publish()}
  function manual(expected){
   if(expected!==s.since)return false;
@@ -453,7 +473,7 @@ async function main(){
    s=clearToday(s,now,status!=='ok'||now-(s.updated||0)>30000);
    next=0;save()
   }
-  if(lane.step(now/1000,pref.intensity,s.event,s.s))save(true);
+  if(lane.step(now/1000,pref.intensity,s.event,s.s,pref.skinMode!==0&&!!readSkin()?.pixel?.sheet))save(true);
   if(now>=next)void refresh()
  }
  save();
